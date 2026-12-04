@@ -69,7 +69,7 @@ class PdfGenerator @Inject constructor(
         )
     )
 
-    fun generateReceipt(
+    fun generatePrescription(
         uri: Uri,
         prescription: PrescriptionWithDetailsModel
     ): Result<Unit> {
