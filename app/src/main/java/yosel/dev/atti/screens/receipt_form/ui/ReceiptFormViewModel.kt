@@ -1,5 +1,6 @@
 package yosel.dev.atti.screens.receipt_form.ui
 
+import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -121,7 +122,9 @@ class ReceiptFormViewModel @AssistedInject constructor(
                     _eventChannel.send(ReceiptFormEvent.CreateDocument)
                 }
             }
-            is ReceiptFormAction.GeneratePdf -> {}
+            is ReceiptFormAction.GeneratePdf -> {
+                generateReceiptPdf(uri = action.uri)
+            }
             ReceiptFormAction.OnDismissLoadingGeneratePdf -> {
                 _state.update { it.copy(isLoadingGeneratePdf = false) }
             }
@@ -815,6 +818,34 @@ class ReceiptFormViewModel @AssistedInject constructor(
                     }
                 }
             )
+        }
+    }
+
+    private fun generateReceiptPdf(uri: Uri) {
+        val receipt = _state.value.existingReceiptWithDetails
+        if (receipt != null){
+            viewModelScope.launch {
+                repository.generateReceiptPdf(uri = uri, receipt = receipt).fold(
+                    onSuccess = {
+                        _state.update { it.copy(isLoadingGeneratePdf = false) }
+                        _eventChannel.send(
+                            ReceiptFormEvent.ShowGenerateDocumentSnackbar(
+                                uri = uri,
+                                message = "PDF generado con éxito."
+                            )
+                        )
+                    },
+                    onFailure = {
+                        _state.update { it.copy(isLoadingGeneratePdf = false) }
+                        _eventChannel.send(ReceiptFormEvent.ShowErrorSnackbar("No se pudo generar el PDF del recibo"))
+                    }
+                )
+            }
+        }else{
+            _state.update { it.copy(isLoadingGeneratePdf = false) }
+            viewModelScope.launch {
+                _eventChannel.send(ReceiptFormEvent.ShowErrorSnackbar("No existe un recibo para generar el PDF"))
+            }
         }
     }
 
