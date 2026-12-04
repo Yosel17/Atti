@@ -1,6 +1,7 @@
 package yosel.dev.atti.core.pdf
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -12,10 +13,8 @@ import androidx.annotation.DrawableRes
 import androidx.core.content.ContextCompat
 import dagger.hilt.android.qualifiers.ApplicationContext
 import yosel.dev.atti.R
-import yosel.dev.atti.core.models.model.PrescriptionItemWithDetailsModel
 import yosel.dev.atti.core.models.model.PrescriptionWithDetailsModel
 import javax.inject.Inject
-import kotlin.math.ceil
 
 class PdfGenerator @Inject constructor(
     @param:ApplicationContext private val context: Context
@@ -30,41 +29,51 @@ class PdfGenerator @Inject constructor(
     private val MARGIN_TOP = 16f
     private val MARGIN_BOTTOM = 16f
 
+    // Métricas tipográficas de la receta
+    private val MED_NUMBER_INDENT = 22f
+    private val MED_TITLE_TEXT_SIZE = 11.5f
+    private val MED_TITLE_LINE_HEIGHT = 15f
+    private val MED_INSTRUCTION_TEXT_SIZE = 10.5f
+    private val MED_INSTRUCTION_LINE_HEIGHT = 14f
+    private val MED_TITLE_TO_INSTRUCTION_GAP = 3.5f
+    private val MED_BOTTOM_SPACING = 12f
+
+    // Métricas de Notas Generales
+    private val NOTES_TOP_MARGIN = 6f
+    private val NOTES_PADDING_V = 8f
+    private val NOTES_TITLE_HEIGHT = 15f
+    private val NOTES_LINE_HEIGHT = 13f
+    private val NOTES_BOTTOM_MARGIN = 6f
+
     // Paleta de colores Clínica Veterinaria Atti
-    private val COLOR_TEAL = Color.rgb(0, 158, 142)          // #009E8E
-    private val COLOR_LIME = Color.rgb(142, 214, 0)          // #8ED600
-    private val COLOR_TEXT_DARK = Color.rgb(45, 55, 60)      // Texto principal
-    private val COLOR_TEXT_SECONDARY = Color.rgb(85, 95, 100)// Instrucciones / subtítulos
-    private val COLOR_DIVIDER = Color.rgb(220, 232, 230)     // Separadores sutiles
-    private val COLOR_NOTES_BG = Color.rgb(240, 249, 248)    // Fondo suave Notas Generales
-    private val COLOR_BADGE_BG = Color.rgb(230, 245, 243)    // Fondo etiqueta cantidad
+    private val COLOR_TEAL = Color.rgb(0, 158, 142)           // #009E8E
+    private val COLOR_TEXT_DARK = Color.rgb(45, 55, 60)       // Texto principal
+    private val COLOR_TEXT_SECONDARY = Color.rgb(80, 90, 95)  // Instrucciones / subtítulos
+    private val COLOR_DIVIDER = Color.rgb(220, 232, 230)      // Separadores sutiles
+    private val COLOR_NOTES_BG = Color.rgb(240, 249, 248)     // Fondo suave Notas Generales
 
     // Opacidad de la marca de agua (0-255). Cambia a 255 si tu PNG ya trae transparencia aplicada.
     private val WATERMARK_ALPHA = 50
 
-    // Recursos gráficos en res/drawable (reemplaza por los nombres exactos que agregues)
+    // Recursos gráficos en res/drawable
     @DrawableRes private val LOGO_RES_ID = R.drawable.logo_atti
     @DrawableRes private val WATERMARK_RES_ID = R.drawable.logo_atti
 
     private val clinicContactItems = listOf(
         ClinicContactItem(
             iconResId = R.drawable.ic_phone,
-            circleColor = COLOR_TEAL,
             text = "+502 3206 3877"
         ),
         ClinicContactItem(
             iconResId = R.drawable.ic_facebook,
-            circleColor = COLOR_LIME,
             text = "Clínica Veterinaria Atti"
         ),
         ClinicContactItem(
             iconResId = R.drawable.ic_instagram,
-            circleColor = COLOR_TEAL,
             text = "@atti_vet"
         ),
         ClinicContactItem(
             iconResId = R.drawable.ic_location,
-            circleColor = COLOR_LIME,
             text = "Zona 1, Cantón La Cruz, Frente al\nCentro de Rehabilitación Tat Loy"
         )
     )
@@ -85,14 +94,14 @@ class PdfGenerator @Inject constructor(
 
         val paintRp = Paint().apply {
             color = COLOR_TEAL
-            textSize = 12f
+            textSize = 13f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             isAntiAlias = true
         }
 
         val paintDate = Paint().apply {
             color = COLOR_TEXT_SECONDARY
-            textSize = 8.5f
+            textSize = 9f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
             textAlign = Paint.Align.RIGHT
             isAntiAlias = true
@@ -100,36 +109,22 @@ class PdfGenerator @Inject constructor(
 
         val paintMedNumber = Paint().apply {
             color = COLOR_TEAL
-            textSize = 9.5f
+            textSize = MED_TITLE_TEXT_SIZE
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             isAntiAlias = true
         }
 
         val paintMedName = Paint().apply {
             color = COLOR_TEXT_DARK
-            textSize = 9.5f
+            textSize = MED_TITLE_TEXT_SIZE
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             isAntiAlias = true
         }
 
         val paintMedInstructions = Paint().apply {
             color = COLOR_TEXT_SECONDARY
-            textSize = 8.8f
+            textSize = MED_INSTRUCTION_TEXT_SIZE
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-            isAntiAlias = true
-        }
-
-        val paintQuantityBadgeText = Paint().apply {
-            color = COLOR_TEAL
-            textSize = 7.8f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            textAlign = Paint.Align.CENTER
-            isAntiAlias = true
-        }
-
-        val paintQuantityBadgeBg = Paint().apply {
-            color = COLOR_BADGE_BG
-            style = Paint.Style.FILL
             isAntiAlias = true
         }
 
@@ -147,14 +142,14 @@ class PdfGenerator @Inject constructor(
 
         val paintNotesTitle = Paint().apply {
             color = COLOR_TEAL
-            textSize = 8.8f
+            textSize = 10f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             isAntiAlias = true
         }
 
         val paintNotesBody = Paint().apply {
             color = COLOR_TEXT_DARK
-            textSize = 8.5f
+            textSize = 9.5f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
             isAntiAlias = true
         }
@@ -167,7 +162,7 @@ class PdfGenerator @Inject constructor(
 
         val paintPageNumber = Paint().apply {
             color = COLOR_TEXT_SECONDARY
-            textSize = 7.5f
+            textSize = 7.8f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
             textAlign = Paint.Align.LEFT
             isAntiAlias = true
@@ -175,14 +170,15 @@ class PdfGenerator @Inject constructor(
 
         return try {
             context.contentResolver.openOutputStream(uri)?.use { outputStream ->
-                // Medidas geométricas del cuerpo en Media Carta
-                val headerBottomY = measureClinicHeaderBottom(
+                // Medición del encabezado para calcular el área disponible del cuerpo
+                val headerLayout = measureClinicHeaderLayout(
                     pageWidth = HALF_LETTER_WIDTH,
                     marginHorizontal = MARGIN_H,
                     startY = MARGIN_TOP
                 )
+
                 val bannerHeight = 22f
-                val bannerTop = headerBottomY + 8f
+                val bannerTop = headerLayout.bottomY + 8f
                 val boxTop = bannerTop + bannerHeight + 5f
                 val boxBottom = HALF_LETTER_HEIGHT - MARGIN_BOTTOM
                 val boxRect = RectF(MARGIN_H, boxTop, HALF_LETTER_WIDTH - MARGIN_H, boxBottom)
@@ -193,22 +189,21 @@ class PdfGenerator @Inject constructor(
                 val contentWidth = contentRight - contentLeft
 
                 // Zona superior dentro del cuadro (Rp/ + Fecha)
-                val subHeaderHeight = 22f
+                val subHeaderHeight = 24f
                 val contentStartY = boxTop + 12f + subHeaderHeight
 
-                // Zona inferior reservada para firma dentro del cuadro
+                // Zona inferior reservada para la firma dentro del cuadro
                 val signatureLineY = boxBottom - 26f
                 val contentBottomLimit = signatureLineY - 18f
                 val maxContentHeight = contentBottomLimit - contentStartY
 
-                // Pre-cálculo y paginación de medicamentos y notas generales
+                // Pre-cálculo y paginación automática
                 val pages = buildReceiptPages(
                     prescription = prescription,
                     contentWidth = contentWidth,
                     maxContentHeight = maxContentHeight,
                     paintMedName = paintMedName,
                     paintMedInstructions = paintMedInstructions,
-                    paintQuantityBadgeText = paintQuantityBadgeText,
                     paintNotesBody = paintNotesBody
                 )
 
@@ -223,7 +218,7 @@ class PdfGenerator @Inject constructor(
                     val page = document.startPage(pageInfo)
                     val canvas = page.canvas
 
-                    // 1. Encabezado reutilizable (Logo + Información de la clínica)
+                    // 1. Encabezado reutilizable (Logo a la izquierda, Información a la derecha)
                     val actualHeaderBottom = drawClinicHeader(
                         canvas = canvas,
                         pageWidth = HALF_LETTER_WIDTH,
@@ -241,14 +236,14 @@ class PdfGenerator @Inject constructor(
                         bannerHeight = bannerHeight
                     )
 
-                    // 3. Marca de agua (dibujada antes del texto y recortada al cuadro)
+                    // 3. Marca de agua recortada dentro del cuadro
                     drawWatermark(canvas = canvas, clipRect = boxRect)
 
-                    // 4. Borde principal del cuerpo
+                    // 4. Borde del cuerpo principal
                     canvas.drawRect(boxRect, paintBorder)
 
                     // 5. Cabecera interna de la receta (Rp/ y Fecha)
-                    val rpBaselineY = boxTop + 21f
+                    val rpBaselineY = boxTop + 22f
                     canvas.drawText("Rp/", contentLeft, rpBaselineY, paintRp)
 
                     val dateText = prescription.prescription.formattedCreatedAt
@@ -282,23 +277,20 @@ class PdfGenerator @Inject constructor(
                                         canvas = canvas,
                                         block = block,
                                         startX = contentLeft,
-                                        endX = contentRight,
                                         startY = currentY,
                                         paintNumber = paintMedNumber,
                                         paintName = paintMedName,
-                                        paintInstructions = paintMedInstructions,
-                                        paintBadgeBg = paintQuantityBadgeBg,
-                                        paintBadgeText = paintQuantityBadgeText
+                                        paintInstructions = paintMedInstructions
                                     )
 
-                                    // Separador sutil entre medicamentos
                                     val nextBlock = blocks.getOrNull(blockIdx + 1)
                                     if (nextBlock is ReceiptBlock.Medication) {
+                                        val dividerY = currentY - (MED_BOTTOM_SPACING / 2f)
                                         canvas.drawLine(
                                             contentLeft,
-                                            currentY - 5f,
+                                            dividerY,
                                             contentRight,
-                                            currentY - 5f,
+                                            dividerY,
                                             paintDivider
                                         )
                                     }
@@ -361,8 +353,8 @@ class PdfGenerator @Inject constructor(
     // =========================================================================
 
     /**
-     * Dibuja el encabezado estándar de Clínica Veterinaria Atti (Logo izquierda + Datos derecha).
-     * Funciona en cualquier tamaño de página (Media Carta, Carta, etc.) y retorna la coordenada Y final.
+     * Dibuja el encabezado de Clínica Veterinaria Atti como un Row(SpaceBetween):
+     * Logo pegado al margen izquierdo e información de contacto pegada al margen derecho.
      */
     private fun drawClinicHeader(
         canvas: Canvas,
@@ -370,16 +362,79 @@ class PdfGenerator @Inject constructor(
         marginHorizontal: Float,
         startY: Float
     ): Float {
-        val contentWidth = pageWidth - (2 * marginHorizontal)
-        val logoSlotWidth = (contentWidth * 0.36f).coerceAtMost(140f)
-        val logoSlotHeight = 86f
-        val gapBetweenColumns = 14f
+        val layout = measureClinicHeaderLayout(pageWidth, marginHorizontal, startY)
 
-        val infoStartX = marginHorizontal + logoSlotWidth + gapBetweenColumns
-        val circleRadius = 7.2f
-        val circleDiameter = circleRadius * 2f
-        val textStartX = infoStartX + circleDiameter + 6f
-        val maxInfoTextWidth = (pageWidth - marginHorizontal) - textStartX
+        // 1. Logo PNG pegado al extremo izquierdo
+        ContextCompat.getDrawable(context, LOGO_RES_ID)?.mutate()?.let { logo ->
+            val logoLeft = marginHorizontal.toInt()
+            val logoTop = (startY + (layout.headerHeight - layout.logoHeight) / 2f).toInt()
+            logo.setBounds(
+                logoLeft,
+                logoTop,
+                logoLeft + layout.logoWidth.toInt(),
+                logoTop + layout.logoHeight.toInt()
+            )
+            logo.draw(canvas)
+        }
+
+        // 2. Bloque de información pegado al extremo derecho
+        var currentY = startY + (layout.headerHeight - layout.totalInfoHeight) / 2f
+        val iconSize = layout.iconSize
+        val textStartX = layout.infoStartX + iconSize + layout.iconTextGap
+
+        layout.measuredItems.forEach { itemLayout ->
+            // Ícono vectorial renderizado en alta resolución (ya incluye su propio círculo)
+            val iconRect = RectF(
+                layout.infoStartX,
+                currentY,
+                layout.infoStartX + iconSize,
+                currentY + iconSize
+            )
+            drawCrispDrawable(
+                canvas = canvas,
+                resId = itemLayout.item.iconResId,
+                destRect = iconRect,
+                renderScale = 8
+            )
+
+            // Texto alineado verticalmente con el centro del ícono en la primera línea
+            var textY = currentY + (iconSize / 2f) + (layout.paintInfoText.textSize * 0.35f)
+            itemLayout.lines.forEach { line ->
+                canvas.drawText(line, textStartX, textY, layout.paintInfoText)
+                textY += layout.lineHeight
+            }
+
+            currentY += itemLayout.blockHeight + layout.itemGap
+        }
+
+        return layout.bottomY
+    }
+
+    /**
+     * Calcula las dimensiones exactas del encabezado para alinear el logo a la izquierda
+     * y el bloque de contacto exactamente contra el margen derecho.
+     */
+    private fun measureClinicHeaderLayout(
+        pageWidth: Int,
+        marginHorizontal: Float,
+        startY: Float
+    ): ClinicHeaderLayout {
+        val contentWidth = pageWidth - (2 * marginHorizontal)
+        val maxLogoWidth = (contentWidth * 0.34f).coerceAtMost(130f)
+        val maxLogoHeight = 84f
+        val minGapBetweenColumns = 12f
+
+        val logoDrawable = ContextCompat.getDrawable(context, LOGO_RES_ID)
+        val intrinsicW = logoDrawable?.intrinsicWidth?.takeIf { it > 0 }?.toFloat() ?: maxLogoWidth
+        val intrinsicH = logoDrawable?.intrinsicHeight?.takeIf { it > 0 }?.toFloat() ?: maxLogoHeight
+        val logoScale = minOf(maxLogoWidth / intrinsicW, maxLogoHeight / intrinsicH)
+        val logoWidth = intrinsicW * logoScale
+        val logoHeight = intrinsicH * logoScale
+
+        val iconSize = 14.5f
+        val iconTextGap = 6f
+        val lineHeight = 11.5f
+        val itemGap = 6f
 
         val paintInfoText = Paint().apply {
             color = COLOR_TEXT_DARK
@@ -388,106 +443,78 @@ class PdfGenerator @Inject constructor(
             isAntiAlias = true
         }
 
-        val paintCircle = Paint().apply {
-            style = Paint.Style.FILL
-            isAntiAlias = true
-        }
+        val maxAvailableInfoWidth = (contentWidth - logoWidth - minGapBetweenColumns).coerceAtLeast(100f)
+        val maxTextWidth = (maxAvailableInfoWidth - iconSize - iconTextGap).coerceAtLeast(80f)
 
-        val lineHeight = 11.5f
-        val itemGap = 6.5f
-
-        // Medimos los renglones de información para centrar verticalmente respecto al logo
         val measuredItems = clinicContactItems.map { item ->
-            val lines = splitTextIntoLines(item.text, paintInfoText, maxInfoTextWidth)
-            val blockHeight = maxOf(circleDiameter, lines.size * lineHeight)
-            Triple(item, lines, blockHeight)
+            val lines = splitTextIntoLines(item.text, paintInfoText, maxTextWidth)
+            val blockHeight = maxOf(iconSize, lines.size * lineHeight)
+            MeasuredContactItem(
+                item = item,
+                lines = lines,
+                blockHeight = blockHeight
+            )
         }
 
-        val totalInfoHeight = measuredItems.sumOf { it.third.toDouble() }.toFloat() +
+        // Ancho real del bloque de contacto para pegarlo exactamente al borde derecho
+        val maxMeasuredTextWidth = measuredItems
+            .flatMap { it.lines }
+            .maxOfOrNull { paintInfoText.measureText(it) }
+            ?: 0f
+
+        val actualInfoBlockWidth = iconSize + iconTextGap + maxMeasuredTextWidth
+        val infoStartX = ((pageWidth - marginHorizontal) - actualInfoBlockWidth)
+            .coerceAtLeast(marginHorizontal + logoWidth + minGapBetweenColumns)
+
+        val totalInfoHeight = measuredItems.sumOf { it.blockHeight.toDouble() }.toFloat() +
                 ((measuredItems.size - 1).coerceAtLeast(0) * itemGap)
-        val headerHeight = maxOf(logoSlotHeight, totalInfoHeight)
+        val headerHeight = maxOf(logoHeight, totalInfoHeight)
 
-        // 1. Logo PNG a la izquierda (manteniendo relación de aspecto)
-        ContextCompat.getDrawable(context, LOGO_RES_ID)?.mutate()?.let { logo ->
-            val intrinsicW = logo.intrinsicWidth.takeIf { it > 0 }?.toFloat() ?: logoSlotWidth
-            val intrinsicH = logo.intrinsicHeight.takeIf { it > 0 }?.toFloat() ?: logoSlotHeight
-            val scale = minOf(logoSlotWidth / intrinsicW, logoSlotHeight / intrinsicH)
-
-            val drawW = (intrinsicW * scale).toInt()
-            val drawH = (intrinsicH * scale).toInt()
-            val logoLeft = (marginHorizontal + (logoSlotWidth - drawW) / 2f).toInt()
-            val logoTop = (startY + (headerHeight - drawH) / 2f).toInt()
-
-            logo.setBounds(logoLeft, logoTop, logoLeft + drawW, logoTop + drawH)
-            logo.draw(canvas)
-        }
-
-        // 2. Información de contacto a la derecha
-        var currentY = startY + (headerHeight - totalInfoHeight) / 2f
-        val iconSize = (circleRadius * 1.25f).toInt()
-
-        measuredItems.forEach { (item, lines, blockHeight) ->
-            val circleCenterX = infoStartX + circleRadius
-            val circleCenterY = currentY + circleRadius
-
-            // Círculo de color (Verde azulado / Verde lima)
-            paintCircle.color = item.circleColor
-            canvas.drawCircle(circleCenterX, circleCenterY, circleRadius, paintCircle)
-
-            // Vector del ícono centrado y pintado de blanco dentro del círculo
-            ContextCompat.getDrawable(context, item.iconResId)?.mutate()?.let { icon ->
-                icon.setTint(Color.WHITE)
-                val halfIcon = iconSize / 2
-                icon.setBounds(
-                    (circleCenterX - halfIcon).toInt(),
-                    (circleCenterY - halfIcon).toInt(),
-                    (circleCenterX + halfIcon).toInt(),
-                    (circleCenterY + halfIcon).toInt()
-                )
-                icon.draw(canvas)
-            }
-
-            // Texto alineado verticalmente con la primera línea del círculo
-            var textY = currentY + circleRadius + (paintInfoText.textSize * 0.35f)
-            lines.forEach { line ->
-                canvas.drawText(line, textStartX, textY, paintInfoText)
-                textY += lineHeight
-            }
-
-            currentY += blockHeight + itemGap
-        }
-
-        return startY + headerHeight
+        return ClinicHeaderLayout(
+            logoWidth = logoWidth,
+            logoHeight = logoHeight,
+            infoStartX = infoStartX,
+            iconSize = iconSize,
+            iconTextGap = iconTextGap,
+            lineHeight = lineHeight,
+            itemGap = itemGap,
+            totalInfoHeight = totalInfoHeight,
+            headerHeight = headerHeight,
+            bottomY = startY + headerHeight,
+            paintInfoText = paintInfoText,
+            measuredItems = measuredItems
+        )
     }
 
     /**
-     * Calcula la altura final del encabezado para planificar la paginación antes de dibujar.
+     * Renderiza un VectorDrawable en un Bitmap de alta resolución antes de dibujarlo en el PDF
+     * para evitar pixelación o desenfoque al escalarlo en tamaños pequeños.
      */
-    private fun measureClinicHeaderBottom(
-        pageWidth: Int,
-        marginHorizontal: Float,
-        startY: Float
-    ): Float {
-        val contentWidth = pageWidth - (2 * marginHorizontal)
-        val logoSlotWidth = (contentWidth * 0.36f).coerceAtMost(140f)
-        val logoSlotHeight = 86f
-        val infoStartX = marginHorizontal + logoSlotWidth + 14f
-        val circleDiameter = 14.4f
-        val maxInfoTextWidth = (pageWidth - marginHorizontal) - (infoStartX + circleDiameter + 6f)
+    private fun drawCrispDrawable(
+        canvas: Canvas,
+        @DrawableRes resId: Int,
+        destRect: RectF,
+        renderScale: Int = 8
+    ) {
+        val drawable = ContextCompat.getDrawable(context, resId)?.mutate() ?: return
+        val bitmapWidth = (destRect.width() * renderScale).toInt().coerceAtLeast(1)
+        val bitmapHeight = (destRect.height() * renderScale).toInt().coerceAtLeast(1)
 
-        val paintInfoText = Paint().apply {
-            textSize = 9.0f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        val bitmap = Bitmap.createBitmap(bitmapWidth, bitmapHeight, Bitmap.Config.ARGB_8888)
+        try {
+            val bitmapCanvas = Canvas(bitmap)
+            drawable.setBounds(0, 0, bitmapWidth, bitmapHeight)
+            drawable.draw(bitmapCanvas)
+
+            val paintBitmap = Paint().apply {
+                isAntiAlias = true
+                isFilterBitmap = true
+                isDither = true
+            }
+            canvas.drawBitmap(bitmap, null, destRect, paintBitmap)
+        } finally {
+            bitmap.recycle()
         }
-
-        val lineHeight = 11.5f
-        val itemGap = 6.5f
-        val totalInfoHeight = clinicContactItems.sumOf { item ->
-            val lines = splitTextIntoLines(item.text, paintInfoText, maxInfoTextWidth)
-            maxOf(circleDiameter, lines.size * lineHeight).toDouble()
-        }.toFloat() + ((clinicContactItems.size - 1).coerceAtLeast(0) * itemGap)
-
-        return startY + maxOf(logoSlotHeight, totalInfoHeight)
     }
 
     /**
@@ -544,7 +571,6 @@ class PdfGenerator @Inject constructor(
         val targetWidth = clipRect.width() * 0.82f
         val targetHeight = targetWidth * aspectRatio
 
-        // Ubicada en la zona inferior derecha, sobresaliendo levemente a la derecha como en el diseño
         val left = (clipRect.right - (targetWidth * 0.80f)).toInt()
         val top = (clipRect.bottom - targetHeight - 36f).toInt()
 
@@ -610,7 +636,6 @@ class PdfGenerator @Inject constructor(
         maxContentHeight: Float,
         paintMedName: Paint,
         paintMedInstructions: Paint,
-        paintQuantityBadgeText: Paint,
         paintNotesBody: Paint
     ): List<List<ReceiptBlock>> {
         val pages = mutableListOf<MutableList<ReceiptBlock>>()
@@ -625,41 +650,30 @@ class PdfGenerator @Inject constructor(
             }
         }
 
-        val numberIndent = 18f
-        val titleLineHeight = 12.5f
-        val instructionLineHeight = 11.5f
-        val medBottomSpacing = 11f
+        val textMaxWidth = (contentWidth - MED_NUMBER_INDENT).coerceAtLeast(80f)
 
         // 1. Medir y distribuir medicamentos
         prescription.items.forEachIndexed { index, itemWithDetails ->
             val number = index + 1
-            val quantityLabel = buildQuantityLabel(itemWithDetails)
-            val badgeReservedWidth = if (quantityLabel != null) {
-                paintQuantityBadgeText.measureText(quantityLabel) + 18f
-            } else {
-                0f
-            }
+            val titleLines = splitTextIntoLines(itemWithDetails.displayName, paintMedName, textMaxWidth)
 
-            val titleMaxWidth = (contentWidth - numberIndent - badgeReservedWidth).coerceAtLeast(80f)
-            val instructionMaxWidth = (contentWidth - numberIndent).coerceAtLeast(80f)
-
-            val titleLines = splitTextIntoLines(itemWithDetails.displayName, paintMedName, titleMaxWidth)
             val instructionsRaw = itemWithDetails.item.instructions.trim()
             val allInstructionLines = if (instructionsRaw.isNotEmpty()) {
-                splitTextIntoLines(instructionsRaw, paintMedInstructions, instructionMaxWidth)
+                splitTextIntoLines(instructionsRaw, paintMedInstructions, textMaxWidth)
             } else {
                 listOf("Según indicación médica.")
             }
 
-            val headerHeight = titleLines.size * titleLineHeight + 3f
-            val totalBlockHeight = headerHeight + (allInstructionLines.size * instructionLineHeight) + medBottomSpacing
+            val headerHeight = (titleLines.size * MED_TITLE_LINE_HEIGHT) + MED_TITLE_TO_INSTRUCTION_GAP
+            val totalBlockHeight = headerHeight +
+                    (allInstructionLines.size * MED_INSTRUCTION_LINE_HEIGHT) +
+                    MED_BOTTOM_SPACING
 
             if (usedHeight + totalBlockHeight <= maxContentHeight) {
                 currentPage.add(
                     ReceiptBlock.Medication(
                         number = number,
                         titleLines = titleLines,
-                        quantityLabel = quantityLabel,
                         instructionLines = allInstructionLines,
                         isContinuation = false
                     )
@@ -672,21 +686,20 @@ class PdfGenerator @Inject constructor(
                     ReceiptBlock.Medication(
                         number = number,
                         titleLines = titleLines,
-                        quantityLabel = quantityLabel,
                         instructionLines = allInstructionLines,
                         isContinuation = false
                     )
                 )
                 usedHeight += totalBlockHeight
             } else {
-                // Caso extremo: instrucciones más largas que una hoja completa -> dividir por líneas
+                // Caso extremo: instrucciones más largas que una página completa -> dividir por líneas
                 var lineCursor = 0
                 var firstChunk = true
 
                 while (lineCursor < allInstructionLines.size) {
                     val chunkHeaderHeight = if (firstChunk) headerHeight else 0f
-                    val availableForLines = maxContentHeight - usedHeight - chunkHeaderHeight - medBottomSpacing
-                    val linesThatFit = (availableForLines / instructionLineHeight).toInt()
+                    val availableForLines = maxContentHeight - usedHeight - chunkHeaderHeight - MED_BOTTOM_SPACING
+                    val linesThatFit = (availableForLines / MED_INSTRUCTION_LINE_HEIGHT).toInt()
 
                     if (linesThatFit <= 0) {
                         startNewPage()
@@ -700,12 +713,13 @@ class PdfGenerator @Inject constructor(
                         ReceiptBlock.Medication(
                             number = number,
                             titleLines = if (firstChunk) titleLines else emptyList(),
-                            quantityLabel = if (firstChunk) quantityLabel else null,
                             instructionLines = chunkLines,
                             isContinuation = !firstChunk
                         )
                     )
-                    usedHeight += chunkHeaderHeight + (chunkLines.size * instructionLineHeight) + medBottomSpacing
+                    usedHeight += chunkHeaderHeight +
+                            (chunkLines.size * MED_INSTRUCTION_LINE_HEIGHT) +
+                            MED_BOTTOM_SPACING
                     lineCursor = nextCursor
                     firstChunk = false
                 }
@@ -719,13 +733,11 @@ class PdfGenerator @Inject constructor(
             val notesInnerWidth = (contentWidth - (notesPaddingH * 2) - 4f).coerceAtLeast(80f)
             val allNotesLines = splitTextIntoLines(notesText, paintNotesBody, notesInnerWidth)
 
-            val notesTopMargin = 6f
-            val notesTitleHeight = 14f
-            val notesLineHeight = 11.2f
-            val notesVerticalPadding = 14f
-
-            val fullNotesHeight = notesTopMargin + notesVerticalPadding + notesTitleHeight +
-                    (allNotesLines.size * notesLineHeight)
+            val fullNotesHeight = NOTES_TOP_MARGIN +
+                    (NOTES_PADDING_V * 2f) +
+                    NOTES_TITLE_HEIGHT +
+                    (allNotesLines.size * NOTES_LINE_HEIGHT) +
+                    NOTES_BOTTOM_MARGIN
 
             if (usedHeight + fullNotesHeight <= maxContentHeight) {
                 currentPage.add(
@@ -748,9 +760,14 @@ class PdfGenerator @Inject constructor(
                 var firstChunk = true
 
                 while (lineCursor < allNotesLines.size) {
-                    val headerH = if (firstChunk) notesTitleHeight else 0f
-                    val available = maxContentHeight - usedHeight - notesTopMargin - notesVerticalPadding - headerH
-                    val linesFit = (available / notesLineHeight).toInt()
+                    val headerH = if (firstChunk) NOTES_TITLE_HEIGHT else 0f
+                    val available = maxContentHeight -
+                            usedHeight -
+                            NOTES_TOP_MARGIN -
+                            (NOTES_PADDING_V * 2f) -
+                            headerH -
+                            NOTES_BOTTOM_MARGIN
+                    val linesFit = (available / NOTES_LINE_HEIGHT).toInt()
 
                     if (linesFit <= 0) {
                         startNewPage()
@@ -766,7 +783,11 @@ class PdfGenerator @Inject constructor(
                             showHeader = firstChunk
                         )
                     )
-                    usedHeight += notesTopMargin + notesVerticalPadding + headerH + (chunk.size * notesLineHeight)
+                    usedHeight += NOTES_TOP_MARGIN +
+                            (NOTES_PADDING_V * 2f) +
+                            headerH +
+                            (chunk.size * NOTES_LINE_HEIGHT) +
+                            NOTES_BOTTOM_MARGIN
                     lineCursor = nextCursor
                     firstChunk = false
                 }
@@ -784,60 +805,33 @@ class PdfGenerator @Inject constructor(
         canvas: Canvas,
         block: ReceiptBlock.Medication,
         startX: Float,
-        endX: Float,
         startY: Float,
         paintNumber: Paint,
         paintName: Paint,
-        paintInstructions: Paint,
-        paintBadgeBg: Paint,
-        paintBadgeText: Paint
+        paintInstructions: Paint
     ): Float {
-        val numberIndent = 18f
-        val titleLineHeight = 12.5f
-        val instructionLineHeight = 11.5f
         var y = startY
 
         if (!block.isContinuation) {
-            // Numeral autoincrementable en negrita
             val firstBaselineY = y + paintName.textSize
             canvas.drawText("${block.number}.", startX, firstBaselineY, paintNumber)
 
-            // Etiqueta de cantidad a la derecha (si aplica)
-            block.quantityLabel?.let { label ->
-                val textW = paintBadgeText.measureText(label)
-                val badgeW = textW + 12f
-                val badgeH = 13f
-                val badgeLeft = endX - badgeW
-                val badgeTop = y + 0.5f
-                val badgeRect = RectF(badgeLeft, badgeTop, endX, badgeTop + badgeH)
-
-                canvas.drawRoundRect(badgeRect, 4f, 4f, paintBadgeBg)
-                canvas.drawText(
-                    label,
-                    badgeRect.centerX(),
-                    badgeRect.centerY() + (paintBadgeText.textSize * 0.35f),
-                    paintBadgeText
-                )
-            }
-
-            // Nombre del medicamento (multilínea si es extenso)
             var titleY = firstBaselineY
             block.titleLines.forEach { line ->
-                canvas.drawText(line, startX + numberIndent, titleY, paintName)
-                titleY += titleLineHeight
+                canvas.drawText(line, startX + MED_NUMBER_INDENT, titleY, paintName)
+                titleY += MED_TITLE_LINE_HEIGHT
             }
 
-            y += (block.titleLines.size * titleLineHeight) + 3f
+            y += (block.titleLines.size * MED_TITLE_LINE_HEIGHT) + MED_TITLE_TO_INSTRUCTION_GAP
         }
 
-        // Instrucciones del medicamento
         var instrY = y + paintInstructions.textSize
         block.instructionLines.forEach { line ->
-            canvas.drawText(line, startX + numberIndent, instrY, paintInstructions)
-            instrY += instructionLineHeight
+            canvas.drawText(line, startX + MED_NUMBER_INDENT, instrY, paintInstructions)
+            instrY += MED_INSTRUCTION_LINE_HEIGHT
         }
 
-        return y + (block.instructionLines.size * instructionLineHeight) + 11f
+        return y + (block.instructionLines.size * MED_INSTRUCTION_LINE_HEIGHT) + MED_BOTTOM_SPACING
     }
 
     private fun drawGeneralNotesBlock(
@@ -851,25 +845,18 @@ class PdfGenerator @Inject constructor(
         paintTitle: Paint,
         paintBody: Paint
     ): Float {
-        val topMargin = 6f
-        val paddingTop = 7f
-        val paddingBottom = 7f
-        val titleHeight = if (block.showHeader) 14f else 0f
-        val lineHeight = 11.2f
-
-        val boxTop = startY + topMargin
-        val boxHeight = paddingTop + titleHeight + (block.lines.size * lineHeight) + paddingBottom
+        val titleHeight = if (block.showHeader) NOTES_TITLE_HEIGHT else 0f
+        val boxTop = startY + NOTES_TOP_MARGIN
+        val boxHeight = (NOTES_PADDING_V * 2f) + titleHeight + (block.lines.size * NOTES_LINE_HEIGHT)
         val boxRect = RectF(startX, boxTop, endX, boxTop + boxHeight)
 
-        // Fondo suave con esquinas redondeadas
         canvas.drawRoundRect(boxRect, 4f, 4f, paintBg)
 
-        // Barra vertical de acento izquierda
         val accentRect = RectF(boxRect.left, boxRect.top, boxRect.left + 3f, boxRect.bottom)
         canvas.drawRoundRect(accentRect, 2f, 2f, paintAccent)
 
         val textX = startX + 10f
-        var textY = boxTop + paddingTop
+        var textY = boxTop + NOTES_PADDING_V
 
         if (block.showHeader) {
             canvas.drawText("Notas Generales:", textX, textY + paintTitle.textSize, paintTitle)
@@ -879,29 +866,15 @@ class PdfGenerator @Inject constructor(
         var bodyY = textY + paintBody.textSize
         block.lines.forEach { line ->
             canvas.drawText(line, textX, bodyY, paintBody)
-            bodyY += lineHeight
+            bodyY += NOTES_LINE_HEIGHT
         }
 
-        return boxTop + boxHeight + 6f
+        return boxTop + boxHeight + NOTES_BOTTOM_MARGIN
     }
 
     // =========================================================================
     // UTILIDADES
     // =========================================================================
-
-    private fun buildQuantityLabel(itemWithDetails: PrescriptionItemWithDetailsModel): String? {
-        val qty = itemWithDetails.item.quantity
-        if (qty <= 0.0) return null
-
-        val formattedQty = if (qty % 1.0 == 0.0) {
-            qty.toInt().toString()
-        } else {
-            qty.toString()
-        }
-
-        val unit = itemWithDetails.product?.unitType?.name?.trim().orEmpty()
-        return if (unit.isNotEmpty()) "Cant: $formattedQty $unit" else "Cant: $formattedQty"
-    }
 
     /**
      * Divide texto en líneas respetando saltos manuales (\n) y palabras muy largas sin espacios.
@@ -929,7 +902,6 @@ class PdfGenerator @Inject constructor(
                     if (currentLine.isNotEmpty()) {
                         result.add(currentLine)
                     }
-                    // Si una sola palabra supera el ancho máximo, la partimos de forma segura
                     if (paint.measureText(word) > maxWidth) {
                         var remaining = word
                         while (remaining.isNotEmpty()) {
@@ -958,15 +930,34 @@ class PdfGenerator @Inject constructor(
 
     private data class ClinicContactItem(
         @param:DrawableRes val iconResId: Int,
-        val circleColor: Int,
         val text: String
+    )
+
+    private data class MeasuredContactItem(
+        val item: ClinicContactItem,
+        val lines: List<String>,
+        val blockHeight: Float
+    )
+
+    private data class ClinicHeaderLayout(
+        val logoWidth: Float,
+        val logoHeight: Float,
+        val infoStartX: Float,
+        val iconSize: Float,
+        val iconTextGap: Float,
+        val lineHeight: Float,
+        val itemGap: Float,
+        val totalInfoHeight: Float,
+        val headerHeight: Float,
+        val bottomY: Float,
+        val paintInfoText: Paint,
+        val measuredItems: List<MeasuredContactItem>
     )
 
     private sealed interface ReceiptBlock {
         data class Medication(
             val number: Int,
             val titleLines: List<String>,
-            val quantityLabel: String?,
             val instructionLines: List<String>,
             val isContinuation: Boolean
         ) : ReceiptBlock
