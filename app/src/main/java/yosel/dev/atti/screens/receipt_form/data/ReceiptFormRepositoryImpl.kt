@@ -1,10 +1,12 @@
 package yosel.dev.atti.screens.receipt_form.data
 
+import android.net.Uri
 import androidx.room.withTransaction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 import yosel.dev.atti.core.models.model.ConsultationWithDetailsModel
 import yosel.dev.atti.core.models.model.PreAnestheticTestModel
@@ -18,6 +20,7 @@ import yosel.dev.atti.core.models.model.ShiftMedicationModel
 import yosel.dev.atti.core.models.model.TreatmentModel
 import yosel.dev.atti.core.models.request.CreateReceiptRequest
 import yosel.dev.atti.core.models.request.UpdateReceiptRequest
+import yosel.dev.atti.core.pdf.PdfGenerator
 import yosel.dev.atti.core.room.config.AppDatabase
 import yosel.dev.atti.core.room.tables.app_catalog.AppCatalogDao
 import yosel.dev.atti.core.room.tables.consultation.ConsultationDao
@@ -70,6 +73,7 @@ class ReceiptFormRepositoryImpl @Inject constructor(
     private val receiptDao: ReceiptDao,
     private val appDatabase: AppDatabase,
     private val consultationStepProgressDao: ConsultationStepProgressDao,
+    private val pdfGenerator: PdfGenerator
 ) : ReceiptFormRepository {
 
     override suspend fun getConsultation(consultationId: String): Result<ConsultationWithDetailsModel> = runCatching {
@@ -372,5 +376,26 @@ class ReceiptFormRepositoryImpl @Inject constructor(
             )
         }
         receiptDao.getReceiptWithDetailsByConsultationId(consultationId)?.toModel()
+    }
+
+    override suspend fun generateReceiptPdf(
+        uri: Uri,
+        receipt: ReceiptWithDetailsModel
+    ): Result<Unit> {
+        return withContext(Dispatchers.IO){
+            try {
+                val pdf = pdfGenerator.generateReceipt(
+                    uri = uri,
+                    receipt = receipt
+                )
+                if (pdf.isSuccess){
+                    Result.success(Unit)
+                }else{
+                    Result.failure(exception = Exception("No se pudo generar el PDF"))
+                }
+            }catch(e: Exception){
+                Result.failure(exception = e)
+            }
+        }
     }
 }
