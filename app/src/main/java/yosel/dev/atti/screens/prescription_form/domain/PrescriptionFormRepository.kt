@@ -1,5 +1,6 @@
 package yosel.dev.atti.screens.prescription_form.domain
 
+import android.net.Uri
 import kotlinx.coroutines.flow.Flow
 import yosel.dev.atti.core.models.model.AppCatalogModel
 import yosel.dev.atti.core.models.model.ConsultationWithDetailsModel
@@ -25,4 +26,6 @@ interface PrescriptionFormRepository {
     ): Result<PrescriptionWithDetailsModel>
     suspend fun getConsultation(consultationId: String): Result<ConsultationWithDetailsModel>
     suspend fun getPrescriptionWithDetailsByConsultationId(consultationId: String): Result<PrescriptionWithDetailsModel?>
+
+    suspend fun generatePrescriptionPdf(uri: Uri, prescription: PrescriptionWithDetailsModel): Result<Unit>
 }

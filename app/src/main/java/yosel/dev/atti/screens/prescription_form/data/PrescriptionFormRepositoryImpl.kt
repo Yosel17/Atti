@@ -1,10 +1,12 @@
 package yosel.dev.atti.screens.prescription_form.data
 
+import android.net.Uri
 import androidx.room.withTransaction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import yosel.dev.atti.core.models.model.AppCatalogModel
 import yosel.dev.atti.core.models.model.ConsultationWithDetailsModel
 import yosel.dev.atti.core.models.model.PrescriptionItemModel
@@ -13,6 +15,7 @@ import yosel.dev.atti.core.models.model.PrescriptionWithDetailsModel
 import yosel.dev.atti.core.models.model.ProductWithDetailsModel
 import yosel.dev.atti.core.models.request.CreatePrescriptionRequest
 import yosel.dev.atti.core.models.request.UpdatePrescriptionRequest
+import yosel.dev.atti.core.pdf.PdfGenerator
 import yosel.dev.atti.core.room.config.AppDatabase
 import yosel.dev.atti.core.room.tables.app_catalog.AppCatalogDao
 import yosel.dev.atti.core.room.tables.consultation.ConsultationDao
@@ -43,7 +46,8 @@ class PrescriptionFormRepositoryImpl @Inject constructor(
     private val prescriptionDao: PrescriptionDao,
     private val consultationDao: ConsultationDao,
     private val consultationStepProgressDao: ConsultationStepProgressDao,
-    private val appDatabase: AppDatabase
+    private val appDatabase: AppDatabase,
+    private val pdfGenerator: PdfGenerator
 ) : PrescriptionFormRepository {
 
     override suspend fun getPresetCatalogs(): Result<List<AppCatalogModel>> = runCatching {
@@ -151,5 +155,26 @@ class PrescriptionFormRepositoryImpl @Inject constructor(
             )
         }
         prescriptionDao.getPrescriptionWithDetailsByConsultationId(consultationId)?.toModel()
+    }
+
+    override suspend fun generatePrescriptionPdf(
+        uri: Uri,
+        prescription: PrescriptionWithDetailsModel
+    ): Result<Unit> {
+        return withContext(Dispatchers.IO){
+            try {
+                val pdf = pdfGenerator.generatePrescription(
+                    uri = uri,
+                    prescription = prescription
+                )
+                if (pdf.isSuccess){
+                    Result.success(Unit)
+                }else{
+                    Result.failure(exception = Exception("No se pudo generar el PDF"))
+                }
+            }catch(e: Exception){
+                Result.failure(exception = e)
+            }
+        }
     }
 }

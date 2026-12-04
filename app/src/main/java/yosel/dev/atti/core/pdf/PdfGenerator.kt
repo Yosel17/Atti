@@ -1,0 +1,960 @@
+package yosel.dev.atti.core.pdf
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.pdf.PdfDocument
+import android.net.Uri
+import androidx.annotation.DrawableRes
+import androidx.core.content.ContextCompat
+import dagger.hilt.android.qualifiers.ApplicationContext
+import yosel.dev.atti.R
+import yosel.dev.atti.core.models.model.PrescriptionWithDetailsModel
+import javax.inject.Inject
+import androidx.core.graphics.createBitmap
+
+class PdfGenerator @Inject constructor(
+    @param:ApplicationContext private val context: Context
+) {
+
+    // Configuración de página: Media Carta Vertical (5.5" x 8.5" a 72 DPI)
+    private val HALF_LETTER_WIDTH = 396
+    private val HALF_LETTER_HEIGHT = 612
+
+    // Márgenes base para Media Carta
+    private val MARGIN_H = 20f
+    private val MARGIN_TOP = 16f
+    private val MARGIN_BOTTOM = 16f
+
+    // Métricas tipográficas de la receta
+    private val MED_NUMBER_INDENT = 22f
+    private val MED_TITLE_TEXT_SIZE = 13.5f
+    private val MED_TITLE_LINE_HEIGHT = 17f
+    private val MED_INSTRUCTION_TEXT_SIZE = 12.5f
+    private val MED_INSTRUCTION_LINE_HEIGHT = 16f
+    private val MED_TITLE_TO_INSTRUCTION_GAP = 3.5f
+    private val MED_BOTTOM_SPACING = 12f
+
+    // Métricas de Notas Generales
+    private val NOTES_TOP_MARGIN = 6f
+    private val NOTES_PADDING_V = 8f
+    private val NOTES_TITLE_HEIGHT = 17f
+    private val NOTES_LINE_HEIGHT = 15f
+    private val NOTES_BOTTOM_MARGIN = 6f
+
+    // Paleta de colores Clínica Veterinaria Atti
+    private val COLOR_TEAL = Color.rgb(0, 158, 142)           // #009E8E
+    private val COLOR_TEXT_DARK = Color.rgb(45, 55, 60)       // Texto principal
+    private val COLOR_TEXT_SECONDARY = Color.rgb(80, 90, 95)  // Instrucciones / subtítulos
+    private val COLOR_DIVIDER = Color.rgb(220, 232, 230)      // Separadores sutiles // Fondo suave Notas Generales
+
+    // Opacidad de la marca de agua (0-255). Cambia a 255 si tu PNG ya trae transparencia aplicada.
+    private val WATERMARK_ALPHA = 50
+
+    // Recursos gráficos en res/drawable
+    @DrawableRes private val LOGO_RES_ID = R.drawable.logo_atti
+    @DrawableRes private val WATERMARK_RES_ID = R.drawable.logo_atti
+
+    private val clinicContactItems = listOf(
+        ClinicContactItem(
+            iconResId = R.drawable.ic_phone,
+            text = "+502 3206 3877"
+        ),
+        ClinicContactItem(
+            iconResId = R.drawable.ic_facebook,
+            text = "Clínica Veterinaria Atti"
+        ),
+        ClinicContactItem(
+            iconResId = R.drawable.ic_instagram,
+            text = "@atti_vet"
+        ),
+        ClinicContactItem(
+            iconResId = R.drawable.ic_location,
+            text = "Zona 1, Cantón La Cruz, Frente al\nCentro de Rehabilitación Tat Loy"
+        )
+    )
+
+    fun generatePrescription(
+        uri: Uri,
+        prescription: PrescriptionWithDetailsModel
+    ): Result<Unit> {
+        val document = PdfDocument()
+
+        // --- PREPARACIÓN DE PINCELES ---
+        val paintBorder = Paint().apply {
+            color = COLOR_TEAL
+            strokeWidth = 1f
+            style = Paint.Style.STROKE
+            isAntiAlias = true
+        }
+
+        val paintRp = Paint().apply {
+            color = COLOR_TEAL
+            textSize = 13f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            isAntiAlias = true
+        }
+
+        val paintDate = Paint().apply {
+            color = COLOR_TEXT_SECONDARY
+            textSize = 9f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            textAlign = Paint.Align.RIGHT
+            isAntiAlias = true
+        }
+
+        val paintMedNumber = Paint().apply {
+            color = COLOR_TEAL
+            textSize = MED_TITLE_TEXT_SIZE
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            isAntiAlias = true
+        }
+
+        val paintMedName = Paint().apply {
+            color = COLOR_TEXT_DARK
+            textSize = MED_TITLE_TEXT_SIZE
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            isAntiAlias = true
+        }
+
+        val paintMedInstructions = Paint().apply {
+            color = COLOR_TEXT_SECONDARY
+            textSize = MED_INSTRUCTION_TEXT_SIZE
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            isAntiAlias = true
+        }
+
+        val paintNotesAccent = Paint().apply {
+            color = COLOR_TEAL
+            style = Paint.Style.FILL
+            isAntiAlias = true
+        }
+
+        val paintNotesTitle = Paint().apply {
+            color = COLOR_TEAL
+            textSize = 12f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            isAntiAlias = true
+        }
+
+        val paintNotesBody = Paint().apply {
+            color = COLOR_TEXT_DARK
+            textSize = 11.5f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            isAntiAlias = true
+        }
+
+        val paintDivider = Paint().apply {
+            color = COLOR_DIVIDER
+            strokeWidth = 0.6f
+            style = Paint.Style.STROKE
+        }
+
+        val paintPageNumber = Paint().apply {
+            color = COLOR_TEXT_SECONDARY
+            textSize = 7.8f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            textAlign = Paint.Align.LEFT
+            isAntiAlias = true
+        }
+
+        return try {
+            context.contentResolver.openOutputStream(uri)?.use { outputStream ->
+                // Medición del encabezado para calcular el área disponible del cuerpo
+                val headerLayout = measureClinicHeaderLayout(
+                    pageWidth = HALF_LETTER_WIDTH,
+                    marginHorizontal = MARGIN_H,
+                    startY = MARGIN_TOP
+                )
+
+                val bannerHeight = 22f
+                val bannerTop = headerLayout.bottomY + 8f
+                val boxTop = bannerTop + bannerHeight + 5f
+                val boxBottom = HALF_LETTER_HEIGHT - MARGIN_BOTTOM
+                val boxRect = RectF(MARGIN_H, boxTop, HALF_LETTER_WIDTH - MARGIN_H, boxBottom)
+
+                val innerPaddingH = 14f
+                val contentLeft = boxRect.left + innerPaddingH
+                val contentRight = boxRect.right - innerPaddingH
+                val contentWidth = contentRight - contentLeft
+
+                // Zona superior dentro del cuadro (Rp/ + Fecha)
+                val subHeaderHeight = 24f
+                val contentStartY = boxTop + 12f + subHeaderHeight
+
+                // Zona inferior reservada para la firma dentro del cuadro
+                val signatureLineY = boxBottom - 26f
+                val contentBottomLimit = signatureLineY - 18f
+                val maxContentHeight = contentBottomLimit - contentStartY
+
+                // Precálculo y paginación automática
+                val pages = buildReceiptPages(
+                    prescription = prescription,
+                    contentWidth = contentWidth,
+                    maxContentHeight = maxContentHeight,
+                    paintMedName = paintMedName,
+                    paintMedInstructions = paintMedInstructions,
+                    paintNotesBody = paintNotesBody
+                )
+
+                val totalPages = pages.size
+
+                pages.forEachIndexed { pageIndex, blocks ->
+                    val pageInfo = PdfDocument.PageInfo.Builder(
+                        HALF_LETTER_WIDTH,
+                        HALF_LETTER_HEIGHT,
+                        pageIndex + 1
+                    ).create()
+                    val page = document.startPage(pageInfo)
+                    val canvas = page.canvas
+
+                    // 1. Encabezado reutilizable (Logo a la izquierda, Información a la derecha)
+                    val actualHeaderBottom = drawClinicHeader(
+                        canvas = canvas,
+                        pageWidth = HALF_LETTER_WIDTH,
+                        marginHorizontal = MARGIN_H,
+                        startY = MARGIN_TOP
+                    )
+
+                    // 2. Barra de título verde azulado
+                    drawTitleBanner(
+                        canvas = canvas,
+                        title = "Clínica Veterinaria Atti",
+                        pageWidth = HALF_LETTER_WIDTH,
+                        marginHorizontal = MARGIN_H,
+                        startY = actualHeaderBottom + 8f,
+                        bannerHeight = bannerHeight
+                    )
+
+                    // 3. Marca de agua recortada dentro del cuadro
+                    drawWatermark(canvas = canvas, clipRect = boxRect)
+
+                    // 4. Borde del cuerpo principal
+                    canvas.drawRect(boxRect, paintBorder)
+
+                    // 5. Cabecera interna de la receta (Rp/ y Fecha)
+                    val rpBaselineY = boxTop + 22f
+                    canvas.drawText("Rp/", contentLeft, rpBaselineY, paintRp)
+
+                    val dateText = prescription.prescription.formattedCreatedAt
+                    if (dateText.isNotBlank()) {
+                        canvas.drawText("Fecha: $dateText", contentRight, rpBaselineY, paintDate)
+                    }
+
+                    canvas.drawLine(
+                        contentLeft,
+                        rpBaselineY + 7f,
+                        contentRight,
+                        rpBaselineY + 7f,
+                        paintDivider
+                    )
+
+                    // 6. Contenido paginado (Medicamentos y Notas Generales)
+                    var currentY = contentStartY
+
+                    if (blocks.isEmpty()) {
+                        canvas.drawText(
+                            "Sin medicamentos registrados en esta receta.",
+                            contentLeft,
+                            currentY + 14f,
+                            paintMedInstructions
+                        )
+                    } else {
+                        blocks.forEachIndexed { blockIdx, block ->
+                            when (block) {
+                                is ReceiptBlock.Medication -> {
+                                    currentY = drawMedicationBlock(
+                                        canvas = canvas,
+                                        block = block,
+                                        startX = contentLeft,
+                                        startY = currentY,
+                                        paintNumber = paintMedNumber,
+                                        paintName = paintMedName,
+                                        paintInstructions = paintMedInstructions
+                                    )
+
+                                    val nextBlock = blocks.getOrNull(blockIdx + 1)
+                                    if (nextBlock is ReceiptBlock.Medication) {
+                                        val dividerY = currentY - (MED_BOTTOM_SPACING / 2f)
+                                        canvas.drawLine(
+                                            contentLeft,
+                                            dividerY,
+                                            contentRight,
+                                            dividerY,
+                                            paintDivider
+                                        )
+                                    }
+                                }
+
+                                is ReceiptBlock.GeneralNotes -> {
+                                    currentY = drawGeneralNotesBlock(
+                                        canvas = canvas,
+                                        block = block,
+                                        startX = contentLeft,
+                                        endX = contentRight,
+                                        startY = currentY,
+                                        paintAccent = paintNotesAccent,
+                                        paintTitle = paintNotesTitle,
+                                        paintBody = paintNotesBody
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // 7. Pie de página (Número de página si hay más de 1 + Firma)
+                    if (totalPages > 1) {
+                        canvas.drawText(
+                            "Página ${pageIndex + 1} de $totalPages",
+                            contentLeft,
+                            boxBottom - 12f,
+                            paintPageNumber
+                        )
+                    }
+
+                    drawSignatureFooter(
+                        canvas = canvas,
+                        rightLimitX = contentRight,
+                        signatureLineY = signatureLineY,
+                        signerLabel = "Clínica Veterinaria Atti"
+                    )
+
+                    document.finishPage(page)
+                }
+
+                document.writeTo(outputStream)
+            } ?: return Result.failure(Exception("No se pudo abrir el stream de salida para el PDF"))
+
+            Result.success(Unit)
+        } catch (e: Exception) {
+            e.printStackTrace()
+            Result.failure(e)
+        } finally {
+            try {
+                document.close()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    // =========================================================================
+    // COMPONENTES REUTILIZABLES PARA FUTUROS PDFs DE ATTI
+    // =========================================================================
+
+    /**
+     * Dibuja el encabezado de Clínica Veterinaria Atti como un Row(SpaceBetween):
+     * Logo pegado al margen izquierdo e información de contacto pegada al margen derecho.
+     */
+    private fun drawClinicHeader(
+        canvas: Canvas,
+        pageWidth: Int,
+        marginHorizontal: Float,
+        startY: Float
+    ): Float {
+        val layout = measureClinicHeaderLayout(pageWidth, marginHorizontal, startY)
+
+        // 1. Logo PNG pegado al extremo izquierdo
+        ContextCompat.getDrawable(context, LOGO_RES_ID)?.mutate()?.let { logo ->
+            val logoLeft = marginHorizontal.toInt()
+            val logoTop = (startY + (layout.headerHeight - layout.logoHeight) / 2f).toInt()
+            logo.setBounds(
+                logoLeft,
+                logoTop,
+                logoLeft + layout.logoWidth.toInt(),
+                logoTop + layout.logoHeight.toInt()
+            )
+            logo.draw(canvas)
+        }
+
+        // 2. Bloque de información pegado al extremo derecho
+        var currentY = startY + (layout.headerHeight - layout.totalInfoHeight) / 2f
+        val iconSize = layout.iconSize
+        val textStartX = layout.infoStartX + iconSize + layout.iconTextGap
+
+        layout.measuredItems.forEach { itemLayout ->
+            // Ícono vectorial renderizado en alta resolución (ya incluye su propio círculo)
+            val iconRect = RectF(
+                layout.infoStartX,
+                currentY,
+                layout.infoStartX + iconSize,
+                currentY + iconSize
+            )
+            drawCrispDrawable(
+                canvas = canvas,
+                resId = itemLayout.item.iconResId,
+                destRect = iconRect,
+                renderScale = 8
+            )
+
+            // Texto alineado verticalmente con el centro del ícono en la primera línea
+            var textY = currentY + (iconSize / 2f) + (layout.paintInfoText.textSize * 0.35f)
+            itemLayout.lines.forEach { line ->
+                canvas.drawText(line, textStartX, textY, layout.paintInfoText)
+                textY += layout.lineHeight
+            }
+
+            currentY += itemLayout.blockHeight + layout.itemGap
+        }
+
+        return layout.bottomY
+    }
+
+    /**
+     * Calcula las dimensiones exactas del encabezado para alinear el logo a la izquierda
+     * y el bloque de contacto exactamente contra el margen derecho.
+     */
+    private fun measureClinicHeaderLayout(
+        pageWidth: Int,
+        marginHorizontal: Float,
+        startY: Float
+    ): ClinicHeaderLayout {
+        val contentWidth = pageWidth - (2 * marginHorizontal)
+        val maxLogoWidth = (contentWidth * 0.34f).coerceAtMost(130f)
+        val maxLogoHeight = 84f
+        val minGapBetweenColumns = 12f
+
+        val logoDrawable = ContextCompat.getDrawable(context, LOGO_RES_ID)
+        val intrinsicW = logoDrawable?.intrinsicWidth?.takeIf { it > 0 }?.toFloat() ?: maxLogoWidth
+        val intrinsicH = logoDrawable?.intrinsicHeight?.takeIf { it > 0 }?.toFloat() ?: maxLogoHeight
+        val logoScale = minOf(maxLogoWidth / intrinsicW, maxLogoHeight / intrinsicH)
+        val logoWidth = intrinsicW * logoScale
+        val logoHeight = intrinsicH * logoScale
+
+        val iconSize = 14.5f
+        val iconTextGap = 6f
+        val lineHeight = 11.5f
+        val itemGap = 6f
+
+        val paintInfoText = Paint().apply {
+            color = COLOR_TEXT_DARK
+            textSize = 9.0f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            isAntiAlias = true
+        }
+
+        val maxAvailableInfoWidth = (contentWidth - logoWidth - minGapBetweenColumns).coerceAtLeast(100f)
+        val maxTextWidth = (maxAvailableInfoWidth - iconSize - iconTextGap).coerceAtLeast(80f)
+
+        val measuredItems = clinicContactItems.map { item ->
+            val lines = splitTextIntoLines(item.text, paintInfoText, maxTextWidth)
+            val blockHeight = maxOf(iconSize, lines.size * lineHeight)
+            MeasuredContactItem(
+                item = item,
+                lines = lines,
+                blockHeight = blockHeight
+            )
+        }
+
+        // Ancho real del bloque de contacto para pegarlo exactamente al borde derecho
+        val maxMeasuredTextWidth = measuredItems
+            .flatMap { it.lines }
+            .maxOfOrNull { paintInfoText.measureText(it) }
+            ?: 0f
+
+        val actualInfoBlockWidth = iconSize + iconTextGap + maxMeasuredTextWidth
+        val infoStartX = ((pageWidth - marginHorizontal) - actualInfoBlockWidth)
+            .coerceAtLeast(marginHorizontal + logoWidth + minGapBetweenColumns)
+
+        val totalInfoHeight = measuredItems.sumOf { it.blockHeight.toDouble() }.toFloat() +
+                ((measuredItems.size - 1).coerceAtLeast(0) * itemGap)
+        val headerHeight = maxOf(logoHeight, totalInfoHeight)
+
+        return ClinicHeaderLayout(
+            logoWidth = logoWidth,
+            logoHeight = logoHeight,
+            infoStartX = infoStartX,
+            iconSize = iconSize,
+            iconTextGap = iconTextGap,
+            lineHeight = lineHeight,
+            itemGap = itemGap,
+            totalInfoHeight = totalInfoHeight,
+            headerHeight = headerHeight,
+            bottomY = startY + headerHeight,
+            paintInfoText = paintInfoText,
+            measuredItems = measuredItems
+        )
+    }
+
+    /**
+     * Renderiza un VectorDrawable en un Bitmap de alta resolución antes de dibujarlo en el PDF
+     * para evitar pixelación o desenfoque al escalarlo en tamaños pequeños.
+     */
+    private fun drawCrispDrawable(
+        canvas: Canvas,
+        @DrawableRes resId: Int,
+        destRect: RectF,
+        renderScale: Int = 8
+    ) {
+        val drawable = ContextCompat.getDrawable(context, resId)?.mutate() ?: return
+        val bitmapWidth = (destRect.width() * renderScale).toInt().coerceAtLeast(1)
+        val bitmapHeight = (destRect.height() * renderScale).toInt().coerceAtLeast(1)
+
+        val bitmap = createBitmap(bitmapWidth, bitmapHeight)
+        try {
+            val bitmapCanvas = Canvas(bitmap)
+            drawable.setBounds(0, 0, bitmapWidth, bitmapHeight)
+            drawable.draw(bitmapCanvas)
+
+            val paintBitmap = Paint().apply {
+                isAntiAlias = true
+                isFilterBitmap = true
+                isDither = true
+            }
+            canvas.drawBitmap(bitmap, null, destRect, paintBitmap)
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    /**
+     * Dibuja la franja horizontal con título centrado (reutilizable en otros documentos).
+     */
+    private fun drawTitleBanner(
+        canvas: Canvas,
+        title: String,
+        pageWidth: Int,
+        marginHorizontal: Float,
+        startY: Float,
+        bannerHeight: Float = 22f
+    ): Float {
+        val paintBg = Paint().apply {
+            color = COLOR_TEAL
+            style = Paint.Style.FILL
+            isAntiAlias = true
+        }
+        val paintTitle = Paint().apply {
+            color = Color.WHITE
+            textSize = 11f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            textAlign = Paint.Align.CENTER
+            isAntiAlias = true
+        }
+
+        canvas.drawRect(
+            marginHorizontal,
+            startY,
+            pageWidth - marginHorizontal,
+            startY + bannerHeight,
+            paintBg
+        )
+
+        val textY = startY + (bannerHeight / 2f) + (paintTitle.textSize * 0.35f)
+        canvas.drawText(title, pageWidth / 2f, textY, paintTitle)
+
+        return startY + bannerHeight
+    }
+
+    /**
+     * Dibuja la marca de agua PNG recortada dentro del rectángulo indicado.
+     */
+    private fun drawWatermark(canvas: Canvas, clipRect: RectF) {
+        val watermark = ContextCompat.getDrawable(context, WATERMARK_RES_ID)?.mutate() ?: return
+
+        canvas.save()
+        canvas.clipRect(clipRect)
+
+        val intrinsicW = watermark.intrinsicWidth.takeIf { it > 0 }?.toFloat() ?: 300f
+        val intrinsicH = watermark.intrinsicHeight.takeIf { it > 0 }?.toFloat() ?: 300f
+        val aspectRatio = intrinsicH / intrinsicW
+
+        val targetWidth = clipRect.width() * 0.82f
+        val targetHeight = targetWidth * aspectRatio
+
+        val left = (clipRect.right - (targetWidth * 0.80f)).toInt()
+        val top = (clipRect.bottom - targetHeight - 36f).toInt()
+
+        watermark.alpha = WATERMARK_ALPHA
+        watermark.setBounds(left, top, left + targetWidth.toInt(), top + targetHeight.toInt())
+        watermark.draw(canvas)
+
+        canvas.restore()
+    }
+
+    /**
+     * Dibuja el bloque de firma en la esquina inferior derecha.
+     */
+    private fun drawSignatureFooter(
+        canvas: Canvas,
+        rightLimitX: Float,
+        signatureLineY: Float,
+        signerLabel: String
+    ) {
+        val lineWidth = 138f
+        val lineStartX = rightLimitX - lineWidth
+
+        val paintLine = Paint().apply {
+            color = Color.BLACK
+            strokeWidth = 0.9f
+            style = Paint.Style.STROKE
+            isAntiAlias = true
+        }
+
+        val paintLabelLeft = Paint().apply {
+            color = Color.BLACK
+            textSize = 9.2f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            textAlign = Paint.Align.RIGHT
+            isAntiAlias = true
+        }
+
+        val paintSigner = Paint().apply {
+            color = Color.BLACK
+            textSize = 8.8f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            textAlign = Paint.Align.CENTER
+            isAntiAlias = true
+        }
+
+        canvas.drawText("Firma:", lineStartX - 8f, signatureLineY - 2f, paintLabelLeft)
+        canvas.drawLine(lineStartX, signatureLineY, rightLimitX, signatureLineY, paintLine)
+        canvas.drawText(
+            signerLabel,
+            lineStartX + (lineWidth / 2f),
+            signatureLineY + 11.5f,
+            paintSigner
+        )
+    }
+
+    // =========================================================================
+    // MAQUETACIÓN Y PAGINACIÓN DE RECETA
+    // =========================================================================
+
+    private fun buildReceiptPages(
+        prescription: PrescriptionWithDetailsModel,
+        contentWidth: Float,
+        maxContentHeight: Float,
+        paintMedName: Paint,
+        paintMedInstructions: Paint,
+        paintNotesBody: Paint
+    ): List<List<ReceiptBlock>> {
+        val pages = mutableListOf<MutableList<ReceiptBlock>>()
+        var currentPage = mutableListOf<ReceiptBlock>()
+        var usedHeight = 0f
+
+        fun startNewPage() {
+            if (currentPage.isNotEmpty()) {
+                pages.add(currentPage)
+                currentPage = mutableListOf()
+                usedHeight = 0f
+            }
+        }
+
+        val textMaxWidth = (contentWidth - MED_NUMBER_INDENT).coerceAtLeast(80f)
+
+        // 1. Medir y distribuir medicamentos
+        prescription.items.forEachIndexed { index, itemWithDetails ->
+            val number = index + 1
+            val titleLines = splitTextIntoLines(itemWithDetails.displayName, paintMedName, textMaxWidth)
+
+            val instructionsRaw = itemWithDetails.item.instructions.trim()
+            val allInstructionLines = if (instructionsRaw.isNotEmpty()) {
+                splitTextIntoLines(instructionsRaw, paintMedInstructions, textMaxWidth)
+            } else {
+                listOf("Según indicación médica.")
+            }
+
+            val headerHeight = (titleLines.size * MED_TITLE_LINE_HEIGHT) + MED_TITLE_TO_INSTRUCTION_GAP
+            val totalBlockHeight = headerHeight +
+                    (allInstructionLines.size * MED_INSTRUCTION_LINE_HEIGHT) +
+                    MED_BOTTOM_SPACING
+
+            if (usedHeight + totalBlockHeight <= maxContentHeight) {
+                currentPage.add(
+                    ReceiptBlock.Medication(
+                        number = number,
+                        titleLines = titleLines,
+                        instructionLines = allInstructionLines,
+                        isContinuation = false
+                    )
+                )
+                usedHeight += totalBlockHeight
+            } else if (totalBlockHeight <= maxContentHeight) {
+                // Cabe completo en una página nueva sin partir el medicamento
+                startNewPage()
+                currentPage.add(
+                    ReceiptBlock.Medication(
+                        number = number,
+                        titleLines = titleLines,
+                        instructionLines = allInstructionLines,
+                        isContinuation = false
+                    )
+                )
+                usedHeight += totalBlockHeight
+            } else {
+                // Caso extremo: instrucciones más largas que una página completa -> dividir por líneas
+                var lineCursor = 0
+                var firstChunk = true
+
+                while (lineCursor < allInstructionLines.size) {
+                    val chunkHeaderHeight = if (firstChunk) headerHeight else 0f
+                    val availableForLines = maxContentHeight - usedHeight - chunkHeaderHeight - MED_BOTTOM_SPACING
+                    val linesThatFit = (availableForLines / MED_INSTRUCTION_LINE_HEIGHT).toInt()
+
+                    if (linesThatFit <= 0) {
+                        startNewPage()
+                        continue
+                    }
+
+                    val nextCursor = minOf(lineCursor + linesThatFit, allInstructionLines.size)
+                    val chunkLines = allInstructionLines.subList(lineCursor, nextCursor)
+
+                    currentPage.add(
+                        ReceiptBlock.Medication(
+                            number = number,
+                            titleLines = if (firstChunk) titleLines else emptyList(),
+                            instructionLines = chunkLines,
+                            isContinuation = !firstChunk
+                        )
+                    )
+                    usedHeight += chunkHeaderHeight +
+                            (chunkLines.size * MED_INSTRUCTION_LINE_HEIGHT) +
+                            MED_BOTTOM_SPACING
+                    lineCursor = nextCursor
+                    firstChunk = false
+                }
+            }
+        }
+
+        // 2. Medir y distribuir Notas Generales (si existen)
+        val notesText = prescription.prescription.generalNotes.trim()
+        if (notesText.isNotEmpty()) {
+            val notesPaddingH = 10f
+            val notesInnerWidth = (contentWidth - (notesPaddingH * 2) - 4f).coerceAtLeast(80f)
+            val allNotesLines = splitTextIntoLines(notesText, paintNotesBody, notesInnerWidth)
+
+            val fullNotesHeight = NOTES_TOP_MARGIN +
+                    (NOTES_PADDING_V * 2f) +
+                    NOTES_TITLE_HEIGHT +
+                    (allNotesLines.size * NOTES_LINE_HEIGHT) +
+                    NOTES_BOTTOM_MARGIN
+
+            if (usedHeight + fullNotesHeight <= maxContentHeight) {
+                currentPage.add(
+                    ReceiptBlock.GeneralNotes(
+                        lines = allNotesLines,
+                        showHeader = true
+                    )
+                )
+            } else if (fullNotesHeight <= maxContentHeight) {
+                startNewPage()
+                currentPage.add(
+                    ReceiptBlock.GeneralNotes(
+                        lines = allNotesLines,
+                        showHeader = true
+                    )
+                )
+            } else {
+                // Notas muy extensas: dividirlas en varias páginas
+                var lineCursor = 0
+                var firstChunk = true
+
+                while (lineCursor < allNotesLines.size) {
+                    val headerH = if (firstChunk) NOTES_TITLE_HEIGHT else 0f
+                    val available = maxContentHeight -
+                            usedHeight -
+                            NOTES_TOP_MARGIN -
+                            (NOTES_PADDING_V * 2f) -
+                            headerH -
+                            NOTES_BOTTOM_MARGIN
+                    val linesFit = (available / NOTES_LINE_HEIGHT).toInt()
+
+                    if (linesFit <= 0) {
+                        startNewPage()
+                        continue
+                    }
+
+                    val nextCursor = minOf(lineCursor + linesFit, allNotesLines.size)
+                    val chunk = allNotesLines.subList(lineCursor, nextCursor)
+
+                    currentPage.add(
+                        ReceiptBlock.GeneralNotes(
+                            lines = chunk,
+                            showHeader = firstChunk
+                        )
+                    )
+                    usedHeight += NOTES_TOP_MARGIN +
+                            (NOTES_PADDING_V * 2f) +
+                            headerH +
+                            (chunk.size * NOTES_LINE_HEIGHT) +
+                            NOTES_BOTTOM_MARGIN
+                    lineCursor = nextCursor
+                    firstChunk = false
+                }
+            }
+        }
+
+        if (currentPage.isNotEmpty() || pages.isEmpty()) {
+            pages.add(currentPage)
+        }
+
+        return pages
+    }
+
+    private fun drawMedicationBlock(
+        canvas: Canvas,
+        block: ReceiptBlock.Medication,
+        startX: Float,
+        startY: Float,
+        paintNumber: Paint,
+        paintName: Paint,
+        paintInstructions: Paint
+    ): Float {
+        var y = startY
+
+        if (!block.isContinuation) {
+            val firstBaselineY = y + paintName.textSize
+            canvas.drawText("${block.number}.", startX, firstBaselineY, paintNumber)
+
+            var titleY = firstBaselineY
+            block.titleLines.forEach { line ->
+                canvas.drawText(line, startX + MED_NUMBER_INDENT, titleY, paintName)
+                titleY += MED_TITLE_LINE_HEIGHT
+            }
+
+            y += (block.titleLines.size * MED_TITLE_LINE_HEIGHT) + MED_TITLE_TO_INSTRUCTION_GAP
+        }
+
+        var instrY = y + paintInstructions.textSize
+        block.instructionLines.forEach { line ->
+            canvas.drawText(line, startX + MED_NUMBER_INDENT, instrY, paintInstructions)
+            instrY += MED_INSTRUCTION_LINE_HEIGHT
+        }
+
+        return y + (block.instructionLines.size * MED_INSTRUCTION_LINE_HEIGHT) + MED_BOTTOM_SPACING
+    }
+
+    private fun drawGeneralNotesBlock(
+        canvas: Canvas,
+        block: ReceiptBlock.GeneralNotes,
+        startX: Float,
+        endX: Float,
+        startY: Float,
+        paintAccent: Paint,
+        paintTitle: Paint,
+        paintBody: Paint
+    ): Float {
+        val titleHeight = if (block.showHeader) NOTES_TITLE_HEIGHT else 0f
+        val boxTop = startY + NOTES_TOP_MARGIN
+        val boxHeight = (NOTES_PADDING_V * 2f) + titleHeight + (block.lines.size * NOTES_LINE_HEIGHT)
+        val boxRect = RectF(startX, boxTop, endX, boxTop + boxHeight)
+
+        // Solo queda la franja vertical de acento izquierda
+        val accentRect = RectF(boxRect.left, boxRect.top, boxRect.left + 3f, boxRect.bottom)
+        canvas.drawRoundRect(accentRect, 2f, 2f, paintAccent)
+
+        val textX = startX + 10f
+        var textY = boxTop + NOTES_PADDING_V
+
+        if (block.showHeader) {
+            canvas.drawText("Notas Generales:", textX, textY + paintTitle.textSize, paintTitle)
+            textY += titleHeight
+        }
+
+        var bodyY = textY + paintBody.textSize
+        block.lines.forEach { line ->
+            canvas.drawText(line, textX, bodyY, paintBody)
+            bodyY += NOTES_LINE_HEIGHT
+        }
+
+        return boxTop + boxHeight + NOTES_BOTTOM_MARGIN
+    }
+
+    // =========================================================================
+    // UTILIDADES
+    // =========================================================================
+
+    /**
+     * Divide texto en líneas respetando saltos manuales (\n) y palabras muy largas sin espacios.
+     */
+    private fun splitTextIntoLines(text: String, paint: Paint, maxWidth: Float): List<String> {
+        if (text.isEmpty() || maxWidth <= 0f) return emptyList()
+
+        val result = mutableListOf<String>()
+        val paragraphs = text.split("\n")
+
+        for (paragraph in paragraphs) {
+            if (paragraph.isBlank()) {
+                result.add("")
+                continue
+            }
+
+            val words = paragraph.trim().split(Regex("\\s+"))
+            var currentLine = ""
+
+            for (word in words) {
+                val testLine = if (currentLine.isEmpty()) word else "$currentLine $word"
+                if (paint.measureText(testLine) <= maxWidth) {
+                    currentLine = testLine
+                } else {
+                    if (currentLine.isNotEmpty()) {
+                        result.add(currentLine)
+                    }
+                    if (paint.measureText(word) > maxWidth) {
+                        var remaining = word
+                        while (remaining.isNotEmpty()) {
+                            val count = paint.breakText(remaining, true, maxWidth, null).coerceAtLeast(1)
+                            if (count < remaining.length) {
+                                result.add(remaining.substring(0, count))
+                                remaining = remaining.substring(count)
+                            } else {
+                                currentLine = remaining
+                                remaining = ""
+                            }
+                        }
+                    } else {
+                        currentLine = word
+                    }
+                }
+            }
+
+            if (currentLine.isNotEmpty()) {
+                result.add(currentLine)
+            }
+        }
+
+        return result
+    }
+
+    private data class ClinicContactItem(
+        @param:DrawableRes val iconResId: Int,
+        val text: String
+    )
+
+    private data class MeasuredContactItem(
+        val item: ClinicContactItem,
+        val lines: List<String>,
+        val blockHeight: Float
+    )
+
+    private data class ClinicHeaderLayout(
+        val logoWidth: Float,
+        val logoHeight: Float,
+        val infoStartX: Float,
+        val iconSize: Float,
+        val iconTextGap: Float,
+        val lineHeight: Float,
+        val itemGap: Float,
+        val totalInfoHeight: Float,
+        val headerHeight: Float,
+        val bottomY: Float,
+        val paintInfoText: Paint,
+        val measuredItems: List<MeasuredContactItem>
+    )
+
+    private sealed interface ReceiptBlock {
+        data class Medication(
+            val number: Int,
+            val titleLines: List<String>,
+            val instructionLines: List<String>,
+            val isContinuation: Boolean
+        ) : ReceiptBlock
+
+        data class GeneralNotes(
+            val lines: List<String>,
+            val showHeader: Boolean
+        ) : ReceiptBlock
+    }
+}
