@@ -1,6 +1,8 @@
 package yosel.dev.atti.screens.prescription_form.ui
 
+import android.net.Uri
 import android.util.Log
+import androidx.compose.ui.util.fastCbrt
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.assisted.Assisted
@@ -128,7 +130,9 @@ class PrescriptionFormViewModel @AssistedInject constructor(
                     _eventChannel.send(PrescriptionFormEvent.CreateDocument)
                 }
             }
-            is PrescriptionFormAction.GeneratePdf -> {}
+            is PrescriptionFormAction.GeneratePdf -> {
+                generatePrescriptionPdf(uri = action.uri)
+            }
             PrescriptionFormAction.OnDismissLoadingGeneratePdf -> {
                 _state.update { it.copy(isLoadingGeneratePdf = false) }
             }
@@ -585,6 +589,34 @@ class PrescriptionFormViewModel @AssistedInject constructor(
                     _eventChannel.send(PrescriptionFormEvent.ShowErrorSnackbar("No se pudo actualizar la receta médica."))
                 }
             )
+        }
+    }
+
+    private fun generatePrescriptionPdf(uri: Uri) {
+        val prescription = _state.value.existingPrescriptionWithDetails
+        if (prescription != null){
+            viewModelScope.launch {
+                repository.generatePrescriptionPdf(uri = uri, prescription = prescription).fold(
+                    onSuccess = {
+                        _state.update { it.copy(isLoadingGeneratePdf = false) }
+                        _eventChannel.send(
+                            PrescriptionFormEvent.ShowGenerateDocumentSnackbar(
+                                uri = uri,
+                                message = "PDF generado con éxito."
+                            )
+                        )
+                    },
+                    onFailure = {
+                        _state.update { it.copy(isLoadingGeneratePdf = false) }
+                        _eventChannel.send(PrescriptionFormEvent.ShowErrorSnackbar("No se pudo generar el PDF de la receta"))
+                    }
+                )
+            }
+        }else{
+            _state.update { it.copy(isLoadingGeneratePdf = false) }
+            viewModelScope.launch {
+                _eventChannel.send(PrescriptionFormEvent.ShowErrorSnackbar("No existe una receta para generar el PDF"))
+            }
         }
     }
 
