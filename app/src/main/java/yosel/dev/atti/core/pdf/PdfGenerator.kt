@@ -1,7 +1,6 @@
 package yosel.dev.atti.core.pdf
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -15,6 +14,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import yosel.dev.atti.R
 import yosel.dev.atti.core.models.model.PrescriptionWithDetailsModel
 import javax.inject.Inject
+import androidx.core.graphics.createBitmap
 
 class PdfGenerator @Inject constructor(
     @param:ApplicationContext private val context: Context
@@ -31,26 +31,25 @@ class PdfGenerator @Inject constructor(
 
     // Métricas tipográficas de la receta
     private val MED_NUMBER_INDENT = 22f
-    private val MED_TITLE_TEXT_SIZE = 11.5f
-    private val MED_TITLE_LINE_HEIGHT = 15f
-    private val MED_INSTRUCTION_TEXT_SIZE = 10.5f
-    private val MED_INSTRUCTION_LINE_HEIGHT = 14f
+    private val MED_TITLE_TEXT_SIZE = 13.5f
+    private val MED_TITLE_LINE_HEIGHT = 17f
+    private val MED_INSTRUCTION_TEXT_SIZE = 12.5f
+    private val MED_INSTRUCTION_LINE_HEIGHT = 16f
     private val MED_TITLE_TO_INSTRUCTION_GAP = 3.5f
     private val MED_BOTTOM_SPACING = 12f
 
     // Métricas de Notas Generales
     private val NOTES_TOP_MARGIN = 6f
     private val NOTES_PADDING_V = 8f
-    private val NOTES_TITLE_HEIGHT = 15f
-    private val NOTES_LINE_HEIGHT = 13f
+    private val NOTES_TITLE_HEIGHT = 17f
+    private val NOTES_LINE_HEIGHT = 15f
     private val NOTES_BOTTOM_MARGIN = 6f
 
     // Paleta de colores Clínica Veterinaria Atti
     private val COLOR_TEAL = Color.rgb(0, 158, 142)           // #009E8E
     private val COLOR_TEXT_DARK = Color.rgb(45, 55, 60)       // Texto principal
     private val COLOR_TEXT_SECONDARY = Color.rgb(80, 90, 95)  // Instrucciones / subtítulos
-    private val COLOR_DIVIDER = Color.rgb(220, 232, 230)      // Separadores sutiles
-    private val COLOR_NOTES_BG = Color.rgb(240, 249, 248)     // Fondo suave Notas Generales
+    private val COLOR_DIVIDER = Color.rgb(220, 232, 230)      // Separadores sutiles // Fondo suave Notas Generales
 
     // Opacidad de la marca de agua (0-255). Cambia a 255 si tu PNG ya trae transparencia aplicada.
     private val WATERMARK_ALPHA = 50
@@ -128,12 +127,6 @@ class PdfGenerator @Inject constructor(
             isAntiAlias = true
         }
 
-        val paintNotesBg = Paint().apply {
-            color = COLOR_NOTES_BG
-            style = Paint.Style.FILL
-            isAntiAlias = true
-        }
-
         val paintNotesAccent = Paint().apply {
             color = COLOR_TEAL
             style = Paint.Style.FILL
@@ -142,14 +135,14 @@ class PdfGenerator @Inject constructor(
 
         val paintNotesTitle = Paint().apply {
             color = COLOR_TEAL
-            textSize = 10f
+            textSize = 12f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             isAntiAlias = true
         }
 
         val paintNotesBody = Paint().apply {
             color = COLOR_TEXT_DARK
-            textSize = 9.5f
+            textSize = 11.5f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
             isAntiAlias = true
         }
@@ -197,7 +190,7 @@ class PdfGenerator @Inject constructor(
                 val contentBottomLimit = signatureLineY - 18f
                 val maxContentHeight = contentBottomLimit - contentStartY
 
-                // Pre-cálculo y paginación automática
+                // Precálculo y paginación automática
                 val pages = buildReceiptPages(
                     prescription = prescription,
                     contentWidth = contentWidth,
@@ -303,7 +296,6 @@ class PdfGenerator @Inject constructor(
                                         startX = contentLeft,
                                         endX = contentRight,
                                         startY = currentY,
-                                        paintBg = paintNotesBg,
                                         paintAccent = paintNotesAccent,
                                         paintTitle = paintNotesTitle,
                                         paintBody = paintNotesBody
@@ -500,7 +492,7 @@ class PdfGenerator @Inject constructor(
         val bitmapWidth = (destRect.width() * renderScale).toInt().coerceAtLeast(1)
         val bitmapHeight = (destRect.height() * renderScale).toInt().coerceAtLeast(1)
 
-        val bitmap = Bitmap.createBitmap(bitmapWidth, bitmapHeight, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(bitmapWidth, bitmapHeight)
         try {
             val bitmapCanvas = Canvas(bitmap)
             drawable.setBounds(0, 0, bitmapWidth, bitmapHeight)
@@ -840,7 +832,6 @@ class PdfGenerator @Inject constructor(
         startX: Float,
         endX: Float,
         startY: Float,
-        paintBg: Paint,
         paintAccent: Paint,
         paintTitle: Paint,
         paintBody: Paint
@@ -850,8 +841,7 @@ class PdfGenerator @Inject constructor(
         val boxHeight = (NOTES_PADDING_V * 2f) + titleHeight + (block.lines.size * NOTES_LINE_HEIGHT)
         val boxRect = RectF(startX, boxTop, endX, boxTop + boxHeight)
 
-        canvas.drawRoundRect(boxRect, 4f, 4f, paintBg)
-
+        // Solo queda la franja vertical de acento izquierda
         val accentRect = RectF(boxRect.left, boxRect.top, boxRect.left + 3f, boxRect.bottom)
         canvas.drawRoundRect(accentRect, 2f, 2f, paintAccent)
 
