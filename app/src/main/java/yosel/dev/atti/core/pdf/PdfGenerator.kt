@@ -80,7 +80,7 @@ class PdfGenerator @Inject constructor(
     // Recursos gráficos en res/drawable
     @DrawableRes private val PRESCRIPTION_LOGO_RES_ID = R.drawable.logo_atti
     @DrawableRes private val RECEIPT_LOGO_RES_ID = R.drawable.logo_atti_horizontal
-    @DrawableRes private val WATERMARK_RES_ID = R.drawable.logo_atti
+    @DrawableRes private val WATERMARK_RES_ID = R.drawable.watermark
 
     // Tipografía Poppins desde res/font (con respaldo seguro a SANS_SERIF)
     private val poppinsRegular: Typeface by lazy {
