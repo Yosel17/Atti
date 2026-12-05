@@ -49,6 +49,8 @@ class PdfGenerator @Inject constructor(
     private val RECEIPT_ITEM_ROW_MIN_HEIGHT = 14.5f
     private val RECEIPT_TOTAL_ROW_HEIGHT = 16.5f
     private val RECEIPT_TEXT_LINE_HEIGHT = 10.5f
+    // Márgenes y métricas del Recibo
+    private val RECEIPT_LETTER_SPACING = 0.04f
 
     // Métricas tipográficas de la receta
     private val MED_NUMBER_INDENT = 22f
@@ -624,6 +626,8 @@ class PdfGenerator @Inject constructor(
             color = COLOR_TEXT_DARK
             textSize = 9.0f * scale
             typeface = poppinsRegular
+            letterSpacing = RECEIPT_LETTER_SPACING
+            isSubpixelText = true
             isAntiAlias = true
         }
 
@@ -814,19 +818,29 @@ class PdfGenerator @Inject constructor(
     // =========================================================================
 
     private fun createReceiptPaints(): ReceiptPaints {
+        fun textPaint(
+            size: Float,
+            font: Typeface,
+            textColor: Int = Color.BLACK,
+            align: Paint.Align = Paint.Align.LEFT,
+            spacing: Float = RECEIPT_LETTER_SPACING
+        ) = Paint().apply {
+            color = textColor
+            textSize = size
+            typeface = font
+            textAlign = align
+            letterSpacing = spacing
+            isSubpixelText = true
+            isAntiAlias = true
+        }
+
         return ReceiptPaints(
-            titleBlack = Paint().apply {
-                color = Color.BLACK
-                textSize = 11.5f
-                typeface = poppinsBold
-                isAntiAlias = true
-            },
-            titleRed = Paint().apply {
-                color = COLOR_RECEIPT_NUMBER_RED
-                textSize = 11.5f
-                typeface = poppinsBold
-                isAntiAlias = true
-            },
+            titleBlack = textPaint(size = 11.5f, font = poppinsBold),
+            titleRed = textPaint(
+                size = 11.5f,
+                font = poppinsBold,
+                textColor = COLOR_RECEIPT_NUMBER_RED
+            ),
             tableBorder = Paint().apply {
                 color = Color.BLACK
                 strokeWidth = 0.75f
@@ -838,73 +852,33 @@ class PdfGenerator @Inject constructor(
                 style = Paint.Style.FILL
                 isAntiAlias = true
             },
-            infoLabelBold = Paint().apply {
-                color = Color.BLACK
-                textSize = 9.0f
-                typeface = poppinsBold
-                isAntiAlias = true
-            },
-            infoValue = Paint().apply {
-                color = Color.BLACK
-                textSize = 9.0f
-                typeface = poppinsRegular
-                isAntiAlias = true
-            },
-            dateBold = Paint().apply {
-                color = Color.BLACK
-                textSize = 9.0f
-                typeface = poppinsBold
-                textAlign = Paint.Align.RIGHT
-                isAntiAlias = true
-            },
-            columnHeader = Paint().apply {
-                color = Color.BLACK
-                textSize = 8.8f
-                typeface = poppinsRegular
-                textAlign = Paint.Align.CENTER
-                isAntiAlias = true
-            },
-            cellText = Paint().apply {
-                color = Color.BLACK
-                textSize = 8.4f
-                typeface = poppinsRegular
-                isAntiAlias = true
-            },
-            cellTextCenter = Paint().apply {
-                color = Color.BLACK
-                textSize = 8.4f
-                typeface = poppinsRegular
-                textAlign = Paint.Align.CENTER
-                isAntiAlias = true
-            },
-            cellTextRight = Paint().apply {
-                color = Color.BLACK
-                textSize = 8.4f
-                typeface = poppinsRegular
-                textAlign = Paint.Align.RIGHT
-                isAntiAlias = true
-            },
-            totalLabelBold = Paint().apply {
-                color = Color.BLACK
-                textSize = 9.0f
-                typeface = poppinsBold
-                textAlign = Paint.Align.RIGHT
-                isAntiAlias = true
-            },
-            totalValueBold = Paint().apply {
-                color = Color.BLACK
-                textSize = 9.0f
-                typeface = poppinsBold
-                textAlign = Paint.Align.RIGHT
-                isAntiAlias = true
-            },
-            pageNumber = Paint().apply {
-                color = COLOR_TEXT_SECONDARY
-                textSize = 7.5f
-                typeface = poppinsRegular
-                textAlign = Paint.Align.RIGHT
-                isAntiAlias = true
-            }
+            infoLabelBold = textPaint(size = 9.0f, font = poppinsBold),
+            infoValue = textPaint(size = 9.0f, font = poppinsRegular),
+            dateBold = textPaint(size = 9.0f, font = poppinsBold, align = Paint.Align.RIGHT),
+            columnHeader = textPaint(
+                size = 8.8f,
+                font = poppinsRegular,
+                align = Paint.Align.CENTER
+            ),
+            cellText = textPaint(size = 8.4f, font = poppinsRegular),
+            cellTextCenter = textPaint(
+                size = 8.4f,
+                font = poppinsRegular,
+                align = Paint.Align.CENTER
+            ),
+            cellTextRight = textPaint(
+                size = 8.4f,
+                font = poppinsRegular,
+                align = Paint.Align.RIGHT
+            ),
+            totalLabelBold = textPaint(size = 9.0f, font = poppinsBold, align = Paint.Align.RIGHT),
+            totalValueBold = textPaint(size = 9.0f, font = poppinsBold, align = Paint.Align.RIGHT),
+            pageNumber = textPaint(
+                size = 7.5f,
+                font = poppinsRegular,
+                textColor = COLOR_TEXT_SECONDARY,
+                align = Paint.Align.RIGHT
+            )
         )
     }
 
