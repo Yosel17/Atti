@@ -1,5 +1,6 @@
 package yosel.dev.atti.screens.receipt_form.domain
 
+import android.net.Uri
 import kotlinx.coroutines.flow.Flow
 import yosel.dev.atti.core.models.model.ConsultationWithDetailsModel
 import yosel.dev.atti.core.models.model.PreAnestheticTestModel
@@ -33,4 +34,6 @@ interface ReceiptFormRepository {
     ): Result<ReceiptWithDetailsModel>
     suspend fun getReceiptWithDetailsById(receiptId: String): Result<ReceiptWithDetailsModel?>
     suspend fun getReceiptWithDetailsByConsultationId(consultationId: String): Result<ReceiptWithDetailsModel?>
+
+    suspend fun generateReceiptPdf(uri: Uri, receipt: ReceiptWithDetailsModel): Result<Unit>
 }

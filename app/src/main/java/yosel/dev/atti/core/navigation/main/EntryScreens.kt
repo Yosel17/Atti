@@ -1142,7 +1142,7 @@ fun EntryProviderScope<NavKey>.prescriptionFormEntry(
                 }
                 PrescriptionFormEvent.CreateDocument -> {
                     createPdfLauncher.launch(
-                        "Receta_${state.consultationWithDetails.patientWithDetails.patient.name}"
+                        "Receta_${state.consultationWithDetails.patientWithDetails.patient.name.replace(" ", "_")}"
                     )
                 }
                 is PrescriptionFormEvent.ShowGenerateDocumentSnackbar -> {
@@ -1333,7 +1333,7 @@ fun EntryProviderScope<NavKey>.receiptFormEntry(
 
                 ReceiptFormEvent.CreateDocument -> {
                     createPdfLauncher.launch(
-                        "Recibo_${state.existingReceiptWithDetails?.clientOrCustomerName}"
+                        "Recibo_${state.existingReceiptWithDetails?.clientOrCustomerName?.replace(" ", "_")}"
                     )
                 }
                 is ReceiptFormEvent.ShowGenerateDocumentSnackbar -> {

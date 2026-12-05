@@ -9,12 +9,17 @@ import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import androidx.annotation.DrawableRes
+import androidx.annotation.FontRes
 import androidx.core.content.ContextCompat
+import androidx.core.content.res.ResourcesCompat
+import androidx.core.graphics.createBitmap
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.util.Locale
+import javax.inject.Inject
 import yosel.dev.atti.R
 import yosel.dev.atti.core.models.model.PrescriptionWithDetailsModel
-import javax.inject.Inject
-import androidx.core.graphics.createBitmap
+import yosel.dev.atti.core.models.model.ReceiptItemWithDetailsModel
+import yosel.dev.atti.core.models.model.ReceiptWithDetailsModel
 
 class PdfGenerator @Inject constructor(
     @param:ApplicationContext private val context: Context
@@ -24,10 +29,28 @@ class PdfGenerator @Inject constructor(
     private val HALF_LETTER_WIDTH = 396
     private val HALF_LETTER_HEIGHT = 612
 
+    // Configuración de página: 1/4 de Carta Horizontal (5.5" x 4.25" a 72 DPI)
+    private val QUARTER_LETTER_WIDTH = 396
+    private val QUARTER_LETTER_HEIGHT = 306
+
     // Márgenes base para Media Carta
     private val MARGIN_H = 20f
     private val MARGIN_TOP = 16f
     private val MARGIN_BOTTOM = 16f
+
+    // Márgenes y métricas del Recibo
+    private val RECEIPT_QUARTER_MARGIN_H = 16f
+    private val RECEIPT_QUARTER_MARGIN_V = 10f
+    private val RECEIPT_ADDRESS = "San Lucas Tolimán"
+    private val RECEIPT_CELL_PADDING_H = 5f
+    private val RECEIPT_ROW_PADDING_V = 3.5f
+    private val RECEIPT_INFO_ROW_MIN_HEIGHT = 16f
+    private val RECEIPT_HEADER_ROW_HEIGHT = 16f
+    private val RECEIPT_ITEM_ROW_MIN_HEIGHT = 14.5f
+    private val RECEIPT_TOTAL_ROW_HEIGHT = 16.5f
+    private val RECEIPT_TEXT_LINE_HEIGHT = 10.5f
+    // Márgenes y métricas del Recibo
+    private val RECEIPT_LETTER_SPACING = 0.04f
 
     // Métricas tipográficas de la receta
     private val MED_NUMBER_INDENT = 22f
@@ -46,17 +69,52 @@ class PdfGenerator @Inject constructor(
     private val NOTES_BOTTOM_MARGIN = 6f
 
     // Paleta de colores Clínica Veterinaria Atti
-    private val COLOR_TEAL = Color.rgb(0, 158, 142)           // #009E8E
-    private val COLOR_TEXT_DARK = Color.rgb(45, 55, 60)       // Texto principal
-    private val COLOR_TEXT_SECONDARY = Color.rgb(80, 90, 95)  // Instrucciones / subtítulos
-    private val COLOR_DIVIDER = Color.rgb(220, 232, 230)      // Separadores sutiles // Fondo suave Notas Generales
+    private val COLOR_TEAL = Color.rgb(0, 158, 142)              // #009E8E
+    private val COLOR_TEXT_DARK = Color.rgb(45, 55, 60)          // Texto principal
+    private val COLOR_TEXT_SECONDARY = Color.rgb(80, 90, 95)     // Instrucciones / subtítulos
+    private val COLOR_DIVIDER = Color.rgb(220, 232, 230)         // Separadores sutiles
+    private val COLOR_RECEIPT_NUMBER_RED = Color.rgb(225, 18, 18) // Rojo del correlativo
+    private val COLOR_RECEIPT_HEADER_BG = Color.rgb(217, 234, 211) // Fondo verde suave cabecera tabla
 
     // Opacidad de la marca de agua (0-255). Cambia a 255 si tu PNG ya trae transparencia aplicada.
     private val WATERMARK_ALPHA = 50
 
     // Recursos gráficos en res/drawable
-    @DrawableRes private val LOGO_RES_ID = R.drawable.logo_atti
-    @DrawableRes private val WATERMARK_RES_ID = R.drawable.logo_atti
+    @DrawableRes private val PRESCRIPTION_LOGO_RES_ID = R.drawable.logo_atti
+    @DrawableRes private val RECEIPT_LOGO_RES_ID = R.drawable.logo_atti_horizontal
+    @DrawableRes private val WATERMARK_RES_ID = R.drawable.watermark
+
+    // Tipografía Poppins desde res/font (con respaldo seguro a SANS_SERIF)
+    private val poppinsRegular: Typeface by lazy {
+        loadFontOrFallback(
+            fontResId = R.font.poppins_regular,
+            fallback = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        )
+    }
+
+    private val poppinsBold: Typeface by lazy {
+        loadFontOrFallback(
+            fontResId = R.font.poppins_bold,
+            fallback = Typeface.create(poppinsRegular, Typeface.BOLD)
+        )
+    }
+
+    // Configuración de logo por tipo de documento
+    private val prescriptionHeaderLogoConfig = HeaderLogoConfig(
+        logoResId = PRESCRIPTION_LOGO_RES_ID,
+        maxWidthFraction = 0.34f,
+        maxWidthCap = 130f,
+        maxHeight = 84f,
+        minGapBetweenColumns = 12f
+    )
+
+    private val receiptHeaderLogoConfig = HeaderLogoConfig(
+        logoResId = RECEIPT_LOGO_RES_ID,
+        maxWidthFraction = 0.48f,
+        maxWidthCap = 185f,
+        maxHeight = 84f,
+        minGapBetweenColumns = 10f
+    )
 
     private val clinicContactItems = listOf(
         ClinicContactItem(
@@ -94,14 +152,14 @@ class PdfGenerator @Inject constructor(
         val paintRp = Paint().apply {
             color = COLOR_TEAL
             textSize = 13f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            typeface = poppinsBold
             isAntiAlias = true
         }
 
         val paintDate = Paint().apply {
             color = COLOR_TEXT_SECONDARY
             textSize = 9f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            typeface = poppinsRegular
             textAlign = Paint.Align.RIGHT
             isAntiAlias = true
         }
@@ -109,21 +167,21 @@ class PdfGenerator @Inject constructor(
         val paintMedNumber = Paint().apply {
             color = COLOR_TEAL
             textSize = MED_TITLE_TEXT_SIZE
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            typeface = poppinsBold
             isAntiAlias = true
         }
 
         val paintMedName = Paint().apply {
             color = COLOR_TEXT_DARK
             textSize = MED_TITLE_TEXT_SIZE
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            typeface = poppinsBold
             isAntiAlias = true
         }
 
         val paintMedInstructions = Paint().apply {
             color = COLOR_TEXT_SECONDARY
             textSize = MED_INSTRUCTION_TEXT_SIZE
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            typeface = poppinsRegular
             isAntiAlias = true
         }
 
@@ -136,14 +194,14 @@ class PdfGenerator @Inject constructor(
         val paintNotesTitle = Paint().apply {
             color = COLOR_TEAL
             textSize = 12f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            typeface = poppinsBold
             isAntiAlias = true
         }
 
         val paintNotesBody = Paint().apply {
             color = COLOR_TEXT_DARK
             textSize = 11.5f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            typeface = poppinsRegular
             isAntiAlias = true
         }
 
@@ -156,18 +214,18 @@ class PdfGenerator @Inject constructor(
         val paintPageNumber = Paint().apply {
             color = COLOR_TEXT_SECONDARY
             textSize = 7.8f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            typeface = poppinsRegular
             textAlign = Paint.Align.LEFT
             isAntiAlias = true
         }
 
         return try {
             context.contentResolver.openOutputStream(uri)?.use { outputStream ->
-                // Medición del encabezado para calcular el área disponible del cuerpo
                 val headerLayout = measureClinicHeaderLayout(
                     pageWidth = HALF_LETTER_WIDTH,
                     marginHorizontal = MARGIN_H,
-                    startY = MARGIN_TOP
+                    startY = MARGIN_TOP,
+                    logoConfig = prescriptionHeaderLogoConfig
                 )
 
                 val bannerHeight = 22f
@@ -181,16 +239,13 @@ class PdfGenerator @Inject constructor(
                 val contentRight = boxRect.right - innerPaddingH
                 val contentWidth = contentRight - contentLeft
 
-                // Zona superior dentro del cuadro (Rp/ + Fecha)
                 val subHeaderHeight = 24f
                 val contentStartY = boxTop + 12f + subHeaderHeight
 
-                // Zona inferior reservada para la firma dentro del cuadro
                 val signatureLineY = boxBottom - 26f
                 val contentBottomLimit = signatureLineY - 18f
                 val maxContentHeight = contentBottomLimit - contentStartY
 
-                // Precálculo y paginación automática
                 val pages = buildReceiptPages(
                     prescription = prescription,
                     contentWidth = contentWidth,
@@ -211,15 +266,14 @@ class PdfGenerator @Inject constructor(
                     val page = document.startPage(pageInfo)
                     val canvas = page.canvas
 
-                    // 1. Encabezado reutilizable (Logo a la izquierda, Información a la derecha)
                     val actualHeaderBottom = drawClinicHeader(
                         canvas = canvas,
                         pageWidth = HALF_LETTER_WIDTH,
                         marginHorizontal = MARGIN_H,
-                        startY = MARGIN_TOP
+                        startY = MARGIN_TOP,
+                        logoConfig = prescriptionHeaderLogoConfig
                     )
 
-                    // 2. Barra de título verde azulado
                     drawTitleBanner(
                         canvas = canvas,
                         title = "Clínica Veterinaria Atti",
@@ -229,13 +283,9 @@ class PdfGenerator @Inject constructor(
                         bannerHeight = bannerHeight
                     )
 
-                    // 3. Marca de agua recortada dentro del cuadro
                     drawWatermark(canvas = canvas, clipRect = boxRect)
-
-                    // 4. Borde del cuerpo principal
                     canvas.drawRect(boxRect, paintBorder)
 
-                    // 5. Cabecera interna de la receta (Rp/ y Fecha)
                     val rpBaselineY = boxTop + 22f
                     canvas.drawText("Rp/", contentLeft, rpBaselineY, paintRp)
 
@@ -252,7 +302,6 @@ class PdfGenerator @Inject constructor(
                         paintDivider
                     )
 
-                    // 6. Contenido paginado (Medicamentos y Notas Generales)
                     var currentY = contentStartY
 
                     if (blocks.isEmpty()) {
@@ -305,7 +354,6 @@ class PdfGenerator @Inject constructor(
                         }
                     }
 
-                    // 7. Pie de página (Número de página si hay más de 1 + Firma)
                     if (totalPages > 1) {
                         canvas.drawText(
                             "Página ${pageIndex + 1} de $totalPages",
@@ -340,8 +388,145 @@ class PdfGenerator @Inject constructor(
         }
     }
 
+    fun generateReceipt(
+        uri: Uri,
+        receipt: ReceiptWithDetailsModel
+    ): Result<Unit> {
+        val document = PdfDocument()
+        val paints = createReceiptPaints()
+
+        return try {
+            context.contentResolver.openOutputStream(uri)?.use { outputStream ->
+                val summaryRows = buildReceiptSummaryRows(receipt)
+                val totalSummaryHeight = summaryRows.sumOf { it.height.toDouble() }.toFloat()
+
+                // 1. Evaluar primero si cabe en 1/4 de hoja carta (396 x 306)
+                val quarterMetrics = computeReceiptPageMetrics(
+                    pageWidth = QUARTER_LETTER_WIDTH,
+                    pageHeight = QUARTER_LETTER_HEIGHT,
+                    marginH = RECEIPT_QUARTER_MARGIN_H,
+                    marginTop = RECEIPT_QUARTER_MARGIN_V,
+                    marginBottom = RECEIPT_QUARTER_MARGIN_V,
+                    headerScale = 0.82f,
+                    receipt = receipt,
+                    paints = paints
+                )
+                val quarterMeasuredRows = measureReceiptRows(
+                    items = receipt.items,
+                    descriptionMaxWidth = quarterMetrics.descriptionTextMaxWidth,
+                    paintText = paints.cellText
+                )
+                val quarterItemsHeight = quarterMeasuredRows.sumOf { it.rowHeight.toDouble() }.toFloat()
+
+                val useQuarterSheet =
+                    (quarterItemsHeight + totalSummaryHeight) <= quarterMetrics.availableTableBodyHeight
+
+                if (useQuarterSheet) {
+                    val pageInfo = PdfDocument.PageInfo.Builder(
+                        QUARTER_LETTER_WIDTH,
+                        QUARTER_LETTER_HEIGHT,
+                        1
+                    ).create()
+                    val page = document.startPage(pageInfo)
+
+                    drawSalesReceiptPage(
+                        canvas = page.canvas,
+                        receipt = receipt,
+                        metrics = quarterMetrics,
+                        rows = quarterMeasuredRows,
+                        summaryRows = summaryRows,
+                        paints = paints,
+                        pageNumber = 1,
+                        totalPages = 1
+                    )
+
+                    document.finishPage(page)
+                } else {
+                    // 2. Excede 1/4 de carta -> cambiar a 1/2 de hoja carta en vertical (396 x 612)
+                    val halfHeaderScale = 0.88f
+                    val halfSingleMetrics = computeReceiptPageMetrics(
+                        pageWidth = HALF_LETTER_WIDTH,
+                        pageHeight = HALF_LETTER_HEIGHT,
+                        marginH = MARGIN_H,
+                        marginTop = MARGIN_TOP,
+                        marginBottom = MARGIN_BOTTOM,
+                        headerScale = halfHeaderScale,
+                        receipt = receipt,
+                        paints = paints
+                    )
+                    val halfMeasuredRows = measureReceiptRows(
+                        items = receipt.items,
+                        descriptionMaxWidth = halfSingleMetrics.descriptionTextMaxWidth,
+                        paintText = paints.cellText
+                    )
+                    val halfItemsHeight = halfMeasuredRows.sumOf { it.rowHeight.toDouble() }.toFloat()
+
+                    val needsMultiplePages =
+                        (halfItemsHeight + totalSummaryHeight) > halfSingleMetrics.availableTableBodyHeight
+
+                    val finalHalfMetrics = if (needsMultiplePages) {
+                        // Reservamos 12 pts abajo para mostrar "Página X de Y"
+                        computeReceiptPageMetrics(
+                            pageWidth = HALF_LETTER_WIDTH,
+                            pageHeight = HALF_LETTER_HEIGHT,
+                            marginH = MARGIN_H,
+                            marginTop = MARGIN_TOP,
+                            marginBottom = MARGIN_BOTTOM + 12f,
+                            headerScale = halfHeaderScale,
+                            receipt = receipt,
+                            paints = paints
+                        )
+                    } else {
+                        halfSingleMetrics
+                    }
+
+                    val pages = paginateSalesReceiptRows(
+                        rows = halfMeasuredRows,
+                        maxBodyHeight = finalHalfMetrics.availableTableBodyHeight,
+                        totalSummaryHeight = totalSummaryHeight
+                    )
+
+                    val totalPages = pages.size
+                    pages.forEachIndexed { pageIndex, pageRows ->
+                        val pageInfo = PdfDocument.PageInfo.Builder(
+                            HALF_LETTER_WIDTH,
+                            HALF_LETTER_HEIGHT,
+                            pageIndex + 1
+                        ).create()
+                        val page = document.startPage(pageInfo)
+
+                        drawSalesReceiptPage(
+                            canvas = page.canvas,
+                            receipt = receipt,
+                            metrics = finalHalfMetrics,
+                            rows = pageRows,
+                            summaryRows = if (pageIndex == totalPages - 1) summaryRows else emptyList(),
+                            paints = paints,
+                            pageNumber = pageIndex + 1,
+                            totalPages = totalPages
+                        )
+
+                        document.finishPage(page)
+                    }
+                }
+
+                document.writeTo(outputStream)
+            } ?: return Result.failure(Exception("No se pudo abrir el stream de salida para el PDF"))
+
+            Result.success(Unit)
+        } catch (e: Exception) {
+            e.printStackTrace()
+            Result.failure(e)
+        } finally {
+            try {
+                document.close()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
     // =========================================================================
-    // COMPONENTES REUTILIZABLES PARA FUTUROS PDFs DE ATTI
+    // COMPONENTES REUTILIZABLES PARA PDFs DE ATTI
     // =========================================================================
 
     /**
@@ -352,12 +537,20 @@ class PdfGenerator @Inject constructor(
         canvas: Canvas,
         pageWidth: Int,
         marginHorizontal: Float,
-        startY: Float
+        startY: Float,
+        scale: Float = 1f,
+        logoConfig: HeaderLogoConfig = prescriptionHeaderLogoConfig
     ): Float {
-        val layout = measureClinicHeaderLayout(pageWidth, marginHorizontal, startY)
+        val layout = measureClinicHeaderLayout(
+            pageWidth = pageWidth,
+            marginHorizontal = marginHorizontal,
+            startY = startY,
+            scale = scale,
+            logoConfig = logoConfig
+        )
 
-        // 1. Logo PNG pegado al extremo izquierdo
-        ContextCompat.getDrawable(context, LOGO_RES_ID)?.mutate()?.let { logo ->
+        // 1. Logo pegado al extremo izquierdo
+        ContextCompat.getDrawable(context, logoConfig.logoResId)?.mutate()?.let { logo ->
             val logoLeft = marginHorizontal.toInt()
             val logoTop = (startY + (layout.headerHeight - layout.logoHeight) / 2f).toInt()
             logo.setBounds(
@@ -375,7 +568,6 @@ class PdfGenerator @Inject constructor(
         val textStartX = layout.infoStartX + iconSize + layout.iconTextGap
 
         layout.measuredItems.forEach { itemLayout ->
-            // Ícono vectorial renderizado en alta resolución (ya incluye su propio círculo)
             val iconRect = RectF(
                 layout.infoStartX,
                 currentY,
@@ -389,7 +581,6 @@ class PdfGenerator @Inject constructor(
                 renderScale = 8
             )
 
-            // Texto alineado verticalmente con el centro del ícono en la primera línea
             var textY = currentY + (iconSize / 2f) + (layout.paintInfoText.textSize * 0.35f)
             itemLayout.lines.forEach { line ->
                 canvas.drawText(line, textStartX, textY, layout.paintInfoText)
@@ -409,29 +600,34 @@ class PdfGenerator @Inject constructor(
     private fun measureClinicHeaderLayout(
         pageWidth: Int,
         marginHorizontal: Float,
-        startY: Float
+        startY: Float,
+        scale: Float = 1f,
+        logoConfig: HeaderLogoConfig = prescriptionHeaderLogoConfig
     ): ClinicHeaderLayout {
         val contentWidth = pageWidth - (2 * marginHorizontal)
-        val maxLogoWidth = (contentWidth * 0.34f).coerceAtMost(130f)
-        val maxLogoHeight = 84f
-        val minGapBetweenColumns = 12f
+        val maxLogoWidth = (contentWidth * logoConfig.maxWidthFraction)
+            .coerceAtMost(logoConfig.maxWidthCap)
+        val maxLogoHeight = logoConfig.maxHeight * scale
+        val minGapBetweenColumns = logoConfig.minGapBetweenColumns * scale
 
-        val logoDrawable = ContextCompat.getDrawable(context, LOGO_RES_ID)
+        val logoDrawable = ContextCompat.getDrawable(context, logoConfig.logoResId)
         val intrinsicW = logoDrawable?.intrinsicWidth?.takeIf { it > 0 }?.toFloat() ?: maxLogoWidth
         val intrinsicH = logoDrawable?.intrinsicHeight?.takeIf { it > 0 }?.toFloat() ?: maxLogoHeight
         val logoScale = minOf(maxLogoWidth / intrinsicW, maxLogoHeight / intrinsicH)
         val logoWidth = intrinsicW * logoScale
         val logoHeight = intrinsicH * logoScale
 
-        val iconSize = 14.5f
-        val iconTextGap = 6f
-        val lineHeight = 11.5f
-        val itemGap = 6f
+        val iconSize = 14.5f * scale
+        val iconTextGap = 6f * scale
+        val lineHeight = 11.5f * scale
+        val itemGap = 6f * scale
 
         val paintInfoText = Paint().apply {
             color = COLOR_TEXT_DARK
-            textSize = 9.0f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            textSize = 9.0f * scale
+            typeface = poppinsRegular
+            letterSpacing = RECEIPT_LETTER_SPACING
+            isSubpixelText = true
             isAntiAlias = true
         }
 
@@ -448,7 +644,6 @@ class PdfGenerator @Inject constructor(
             )
         }
 
-        // Ancho real del bloque de contacto para pegarlo exactamente al borde derecho
         val maxMeasuredTextWidth = measuredItems
             .flatMap { it.lines }
             .maxOfOrNull { paintInfoText.measureText(it) }
@@ -528,7 +723,7 @@ class PdfGenerator @Inject constructor(
         val paintTitle = Paint().apply {
             color = Color.WHITE
             textSize = 11f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            typeface = poppinsRegular
             textAlign = Paint.Align.CENTER
             isAntiAlias = true
         }
@@ -595,7 +790,7 @@ class PdfGenerator @Inject constructor(
         val paintLabelLeft = Paint().apply {
             color = Color.BLACK
             textSize = 9.2f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            typeface = poppinsRegular
             textAlign = Paint.Align.RIGHT
             isAntiAlias = true
         }
@@ -603,7 +798,7 @@ class PdfGenerator @Inject constructor(
         val paintSigner = Paint().apply {
             color = Color.BLACK
             textSize = 8.8f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            typeface = poppinsRegular
             textAlign = Paint.Align.CENTER
             isAntiAlias = true
         }
@@ -616,6 +811,558 @@ class PdfGenerator @Inject constructor(
             signatureLineY + 11.5f,
             paintSigner
         )
+    }
+
+    // =========================================================================
+    // MAQUETACIÓN Y RENDERIZADO DE RECIBO DE VETERINARIA
+    // =========================================================================
+
+    private fun createReceiptPaints(): ReceiptPaints {
+        fun textPaint(
+            size: Float,
+            font: Typeface,
+            textColor: Int = Color.BLACK,
+            align: Paint.Align = Paint.Align.LEFT,
+            spacing: Float = RECEIPT_LETTER_SPACING
+        ) = Paint().apply {
+            color = textColor
+            textSize = size
+            typeface = font
+            textAlign = align
+            letterSpacing = spacing
+            isSubpixelText = true
+            isAntiAlias = true
+        }
+
+        return ReceiptPaints(
+            titleBlack = textPaint(size = 11.5f, font = poppinsBold),
+            titleRed = textPaint(
+                size = 11.5f,
+                font = poppinsBold,
+                textColor = COLOR_RECEIPT_NUMBER_RED
+            ),
+            tableBorder = Paint().apply {
+                color = Color.BLACK
+                strokeWidth = 0.75f
+                style = Paint.Style.STROKE
+                isAntiAlias = true
+            },
+            headerBg = Paint().apply {
+                color = COLOR_RECEIPT_HEADER_BG
+                style = Paint.Style.FILL
+                isAntiAlias = true
+            },
+            infoLabelBold = textPaint(size = 9.0f, font = poppinsBold),
+            infoValue = textPaint(size = 9.0f, font = poppinsRegular),
+            dateBold = textPaint(size = 9.0f, font = poppinsBold, align = Paint.Align.RIGHT),
+            columnHeader = textPaint(
+                size = 8.8f,
+                font = poppinsRegular,
+                align = Paint.Align.CENTER
+            ),
+            cellText = textPaint(size = 8.4f, font = poppinsRegular),
+            cellTextCenter = textPaint(
+                size = 8.4f,
+                font = poppinsRegular,
+                align = Paint.Align.CENTER
+            ),
+            cellTextRight = textPaint(
+                size = 8.4f,
+                font = poppinsRegular,
+                align = Paint.Align.RIGHT
+            ),
+            totalLabelBold = textPaint(size = 9.0f, font = poppinsBold, align = Paint.Align.RIGHT),
+            totalValueBold = textPaint(size = 9.0f, font = poppinsBold, align = Paint.Align.RIGHT),
+            pageNumber = textPaint(
+                size = 7.5f,
+                font = poppinsRegular,
+                textColor = COLOR_TEXT_SECONDARY,
+                align = Paint.Align.RIGHT
+            )
+        )
+    }
+
+    private fun computeReceiptPageMetrics(
+        pageWidth: Int,
+        pageHeight: Int,
+        marginH: Float,
+        marginTop: Float,
+        marginBottom: Float,
+        headerScale: Float,
+        receipt: ReceiptWithDetailsModel,
+        paints: ReceiptPaints
+    ): ReceiptPageMetrics {
+        val headerLayout = measureClinicHeaderLayout(
+            pageWidth = pageWidth,
+            marginHorizontal = marginH,
+            startY = marginTop,
+            scale = headerScale,
+            logoConfig = receiptHeaderLogoConfig
+        )
+
+        val titleBaselineY = headerLayout.bottomY + 14f
+        val tableTop = titleBaselineY + 6f
+        val tableBottom = pageHeight - marginBottom
+        val tableLeft = marginH
+        val tableRight = pageWidth - marginH
+        val tableWidth = tableRight - tableLeft
+
+        // Proporciones de la tabla: CANT. (~13%), DESCRIPCIÓN (~67%), VALOR (~20%)
+        val col1Right = tableLeft + (tableWidth * 0.13f)
+        val col2Right = tableRight - (tableWidth * 0.20f)
+        val descriptionTextMaxWidth =
+            ((col2Right - col1Right) - (RECEIPT_CELL_PADDING_H * 2f)).coerceAtLeast(80f)
+
+        // Medición dinámica de la fila Nombre + Fecha (si el nombre es muy largo, hace wrap)
+        val nameLabel = "Nombre: "
+        val nameLabelWidth = paints.infoLabelBold.measureText(nameLabel)
+        val dateText = receipt.receipt.formattedCreatedAt.trim()
+        val dateWidth = if (dateText.isNotEmpty()) paints.dateBold.measureText(dateText) else 0f
+        val gapBeforeDate = if (dateText.isNotEmpty()) 10f else 0f
+
+        val nameValueStartX = tableLeft + RECEIPT_CELL_PADDING_H + nameLabelWidth
+        val maxNameWidth =
+            ((tableRight - RECEIPT_CELL_PADDING_H - dateWidth - gapBeforeDate) - nameValueStartX)
+                .coerceAtLeast(60f)
+
+        val wrappedNameLines = splitTextIntoLines(
+            text = receipt.clientOrCustomerName.trim(),
+            paint = paints.infoValue,
+            maxWidth = maxNameWidth
+        ).ifEmpty { listOf("") }
+
+        val nameRowHeight = if (wrappedNameLines.size <= 1) {
+            RECEIPT_INFO_ROW_MIN_HEIGHT
+        } else {
+            (wrappedNameLines.size * RECEIPT_TEXT_LINE_HEIGHT) + (RECEIPT_ROW_PADDING_V * 2f)
+        }
+
+        val addressRowTop = tableTop + nameRowHeight
+        val columnHeaderTop = addressRowTop + RECEIPT_INFO_ROW_MIN_HEIGHT
+        val bodyTop = columnHeaderTop + RECEIPT_HEADER_ROW_HEIGHT
+        val availableTableBodyHeight = (tableBottom - bodyTop).coerceAtLeast(40f)
+
+        return ReceiptPageMetrics(
+            pageWidth = pageWidth,
+            pageHeight = pageHeight,
+            marginH = marginH,
+            marginTop = marginTop,
+            headerScale = headerScale,
+            titleBaselineY = titleBaselineY,
+            tableLeft = tableLeft,
+            tableTop = tableTop,
+            tableRight = tableRight,
+            tableBottom = tableBottom,
+            col1Right = col1Right,
+            col2Right = col2Right,
+            descriptionTextMaxWidth = descriptionTextMaxWidth,
+            nameLabel = nameLabel,
+            nameValueStartX = nameValueStartX,
+            wrappedNameLines = wrappedNameLines,
+            dateText = dateText,
+            nameRowHeight = nameRowHeight,
+            addressRowTop = addressRowTop,
+            columnHeaderTop = columnHeaderTop,
+            bodyTop = bodyTop,
+            availableTableBodyHeight = availableTableBodyHeight
+        )
+    }
+
+    private fun measureReceiptRows(
+        items: List<ReceiptItemWithDetailsModel>,
+        descriptionMaxWidth: Float,
+        paintText: Paint
+    ): List<MeasuredReceiptRow> {
+        return items.map { itemWithDetails ->
+            val description = buildReceiptItemDescription(itemWithDetails)
+            val lines = splitTextIntoLines(description, paintText, descriptionMaxWidth)
+                .ifEmpty { listOf("") }
+
+            val rowHeight = if (lines.size <= 1) {
+                RECEIPT_ITEM_ROW_MIN_HEIGHT
+            } else {
+                maxOf(
+                    RECEIPT_ITEM_ROW_MIN_HEIGHT,
+                    (lines.size * RECEIPT_TEXT_LINE_HEIGHT) + (RECEIPT_ROW_PADDING_V * 2f)
+                )
+            }
+
+            MeasuredReceiptRow(
+                quantityText = formatReceiptQuantity(itemWithDetails.item.quantity),
+                descriptionLines = lines,
+                valueText = formatReceiptAmount(
+                    amount = itemWithDetails.item.subtotal,
+                    includeCurrency = true
+                ),
+                rowHeight = rowHeight
+            )
+        }
+    }
+
+    private fun buildReceiptItemDescription(itemWithDetails: ReceiptItemWithDetailsModel): String {
+        val baseName = itemWithDetails.itemName.trim()
+        return if (itemWithDetails.item.isProduct) {
+            val unitName = itemWithDetails.product?.unitType?.name?.trim().orEmpty()
+            if (unitName.isNotEmpty()) "$baseName ($unitName)" else baseName
+        } else {
+            baseName
+        }
+    }
+
+    private fun buildReceiptSummaryRows(receipt: ReceiptWithDetailsModel): List<ReceiptSummaryRow> {
+        val rows = mutableListOf<ReceiptSummaryRow>()
+
+        if (receipt.receipt.discount > 0.0) {
+            rows.add(
+                ReceiptSummaryRow(
+                    label = "DESCUENTO Q.",
+                    value = "-${formatReceiptAmount(receipt.receipt.discount, includeCurrency = false)}",
+                    isBold = false,
+                    height = RECEIPT_ITEM_ROW_MIN_HEIGHT
+                )
+            )
+        }
+
+        if (receipt.receipt.tax > 0.0) {
+            rows.add(
+                ReceiptSummaryRow(
+                    label = "IMPUESTO Q.",
+                    value = formatReceiptAmount(receipt.receipt.tax, includeCurrency = false),
+                    isBold = false,
+                    height = RECEIPT_ITEM_ROW_MIN_HEIGHT
+                )
+            )
+        }
+
+        rows.add(
+            ReceiptSummaryRow(
+                label = "TOTAL Q.",
+                value = formatReceiptAmount(receipt.receipt.total, includeCurrency = false),
+                isBold = true,
+                height = RECEIPT_TOTAL_ROW_HEIGHT
+            )
+        )
+
+        return rows
+    }
+
+    private fun paginateSalesReceiptRows(
+        rows: List<MeasuredReceiptRow>,
+        maxBodyHeight: Float,
+        totalSummaryHeight: Float
+    ): List<List<MeasuredReceiptRow>> {
+        val pages = mutableListOf<List<MeasuredReceiptRow>>()
+        var currentPage = mutableListOf<MeasuredReceiptRow>()
+        var usedHeight = 0f
+
+        for (row in rows) {
+            if (currentPage.isNotEmpty() && usedHeight + row.rowHeight > maxBodyHeight) {
+                pages.add(currentPage)
+                currentPage = mutableListOf()
+                usedHeight = 0f
+            }
+            currentPage.add(row)
+            usedHeight += row.rowHeight
+        }
+
+        // Asegurar espacio suficiente para el bloque TOTAL Q. en la última página
+        if (currentPage.isNotEmpty() && usedHeight + totalSummaryHeight > maxBodyHeight) {
+            pages.add(currentPage)
+            currentPage = mutableListOf()
+        }
+
+        if (currentPage.isNotEmpty() || pages.isEmpty()) {
+            pages.add(currentPage)
+        }
+
+        return pages
+    }
+
+    private fun drawSalesReceiptPage(
+        canvas: Canvas,
+        receipt: ReceiptWithDetailsModel,
+        metrics: ReceiptPageMetrics,
+        rows: List<MeasuredReceiptRow>,
+        summaryRows: List<ReceiptSummaryRow>,
+        paints: ReceiptPaints,
+        pageNumber: Int,
+        totalPages: Int
+    ) {
+        // 1. Encabezado con logo horizontal a la izquierda y contacto a la derecha
+        drawClinicHeader(
+            canvas = canvas,
+            pageWidth = metrics.pageWidth,
+            marginHorizontal = metrics.marginH,
+            startY = metrics.marginTop,
+            scale = metrics.headerScale,
+            logoConfig = receiptHeaderLogoConfig
+        )
+
+        // 2. Título centrado: "RECIBO " (negro) + "NO. 00000593" (rojo)
+        val titlePrefix = "RECIBO "
+        val receiptNumberText = "NO. ${receipt.receipt.receiptNumber.toString().padStart(8, '0')}"
+        val prefixWidth = paints.titleBlack.measureText(titlePrefix)
+        val totalTitleWidth = prefixWidth + paints.titleRed.measureText(receiptNumberText)
+        val titleStartX = (metrics.pageWidth - totalTitleWidth) / 2f
+
+        canvas.drawText(titlePrefix, titleStartX, metrics.titleBaselineY, paints.titleBlack)
+        canvas.drawText(
+            receiptNumberText,
+            titleStartX + prefixWidth,
+            metrics.titleBaselineY,
+            paints.titleRed
+        )
+
+        // 3. Fila 1: Nombre (multilínea si es largo) + Fecha alineada a la derecha
+        val nameRowBottom = metrics.tableTop + metrics.nameRowHeight
+        val nameFirstBaselineY = if (metrics.wrappedNameLines.size <= 1) {
+            getCenteredBaselineY(metrics.tableTop, nameRowBottom, paints.infoLabelBold)
+        } else {
+            metrics.tableTop + RECEIPT_ROW_PADDING_V - paints.infoLabelBold.fontMetrics.ascent
+        }
+
+        canvas.drawText(
+            metrics.nameLabel,
+            metrics.tableLeft + RECEIPT_CELL_PADDING_H,
+            nameFirstBaselineY,
+            paints.infoLabelBold
+        )
+
+        metrics.wrappedNameLines.forEachIndexed { idx, line ->
+            canvas.drawText(
+                line,
+                metrics.nameValueStartX,
+                nameFirstBaselineY + (idx * RECEIPT_TEXT_LINE_HEIGHT),
+                paints.infoValue
+            )
+        }
+
+        if (metrics.dateText.isNotEmpty()) {
+            canvas.drawText(
+                metrics.dateText,
+                metrics.tableRight - RECEIPT_CELL_PADDING_H,
+                nameFirstBaselineY,
+                paints.dateBold
+            )
+        }
+
+        canvas.drawLine(
+            metrics.tableLeft,
+            nameRowBottom,
+            metrics.tableRight,
+            nameRowBottom,
+            paints.tableBorder
+        )
+
+        // 4. Fila 2: Dirección fija "San Lucas Tolimán"
+        val addressRowBottom = metrics.addressRowTop + RECEIPT_INFO_ROW_MIN_HEIGHT
+        val addressBaselineY = getCenteredBaselineY(
+            metrics.addressRowTop,
+            addressRowBottom,
+            paints.infoLabelBold
+        )
+        canvas.drawText(
+            "Dirección: $RECEIPT_ADDRESS",
+            metrics.tableLeft + RECEIPT_CELL_PADDING_H,
+            addressBaselineY,
+            paints.infoLabelBold
+        )
+        canvas.drawLine(
+            metrics.tableLeft,
+            addressRowBottom,
+            metrics.tableRight,
+            addressRowBottom,
+            paints.tableBorder
+        )
+
+        // 5. Fila 3: Cabecera de columnas con fondo verde suave
+        val headerBottom = metrics.columnHeaderTop + RECEIPT_HEADER_ROW_HEIGHT
+        canvas.drawRect(
+            metrics.tableLeft,
+            metrics.columnHeaderTop,
+            metrics.tableRight,
+            headerBottom,
+            paints.headerBg
+        )
+
+        val headerBaselineY = getCenteredBaselineY(
+            metrics.columnHeaderTop,
+            headerBottom,
+            paints.columnHeader
+        )
+        canvas.drawText(
+            "CANT.",
+            (metrics.tableLeft + metrics.col1Right) / 2f,
+            headerBaselineY,
+            paints.columnHeader
+        )
+        canvas.drawText(
+            "DESCRIPCIÓN",
+            (metrics.col1Right + metrics.col2Right) / 2f,
+            headerBaselineY,
+            paints.columnHeader
+        )
+        canvas.drawText(
+            "VALOR",
+            (metrics.col2Right + metrics.tableRight) / 2f,
+            headerBaselineY,
+            paints.columnHeader
+        )
+        canvas.drawLine(
+            metrics.tableLeft,
+            headerBottom,
+            metrics.tableRight,
+            headerBottom,
+            paints.tableBorder
+        )
+
+        // 6. Filas de productos y servicios
+        val summaryTotalHeight = summaryRows.sumOf { it.height.toDouble() }.toFloat()
+        val summaryStartY = metrics.tableBottom - summaryTotalHeight
+        var currentY = metrics.bodyTop
+
+        rows.forEach { row ->
+            val rowBottom = currentY + row.rowHeight
+            val firstBaselineY = if (row.descriptionLines.size <= 1) {
+                getCenteredBaselineY(currentY, rowBottom, paints.cellText)
+            } else {
+                currentY + RECEIPT_ROW_PADDING_V - paints.cellText.fontMetrics.ascent
+            }
+
+            // CANT.
+            canvas.drawText(
+                row.quantityText,
+                (metrics.tableLeft + metrics.col1Right) / 2f,
+                firstBaselineY,
+                paints.cellTextCenter
+            )
+
+            // DESCRIPCIÓN (con soporte multilínea)
+            row.descriptionLines.forEachIndexed { idx, line ->
+                canvas.drawText(
+                    line,
+                    metrics.col1Right + RECEIPT_CELL_PADDING_H,
+                    firstBaselineY + (idx * RECEIPT_TEXT_LINE_HEIGHT),
+                    paints.cellText
+                )
+            }
+
+            // VALOR
+            canvas.drawText(
+                row.valueText,
+                metrics.tableRight - RECEIPT_CELL_PADDING_H,
+                firstBaselineY,
+                paints.cellTextRight
+            )
+
+            canvas.drawLine(
+                metrics.tableLeft,
+                rowBottom,
+                metrics.tableRight,
+                rowBottom,
+                paints.tableBorder
+            )
+            currentY = rowBottom
+        }
+
+        // 7. Filas vacías de relleno para mantener el formato de talonario hasta el pie de tabla
+        val remainingHeight = summaryStartY - currentY
+        if (remainingHeight >= 10f) {
+            val fillerCount = (remainingHeight / RECEIPT_ITEM_ROW_MIN_HEIGHT).toInt().coerceAtLeast(1)
+            val fillerHeight = remainingHeight / fillerCount
+            repeat(fillerCount) { index ->
+                val lineY = if (index == fillerCount - 1) summaryStartY else currentY + fillerHeight
+                canvas.drawLine(
+                    metrics.tableLeft,
+                    lineY,
+                    metrics.tableRight,
+                    lineY,
+                    paints.tableBorder
+                )
+                currentY = lineY
+            }
+        } else if (summaryRows.isNotEmpty() && currentY < summaryStartY) {
+            canvas.drawLine(
+                metrics.tableLeft,
+                summaryStartY,
+                metrics.tableRight,
+                summaryStartY,
+                paints.tableBorder
+            )
+        }
+
+        // 8. Bloque de totales (Descuento/Impuesto opcionales + TOTAL Q.)
+        var summaryY = summaryStartY
+        summaryRows.forEachIndexed { index, summary ->
+            val rowBottom = if (index == summaryRows.lastIndex) {
+                metrics.tableBottom
+            } else {
+                summaryY + summary.height
+            }
+
+            val labelPaint = if (summary.isBold) paints.totalLabelBold else paints.cellTextRight
+            val valuePaint = if (summary.isBold) paints.totalValueBold else paints.cellTextRight
+            val baselineY = getCenteredBaselineY(summaryY, rowBottom, labelPaint)
+
+            canvas.drawText(
+                summary.label,
+                metrics.col2Right - RECEIPT_CELL_PADDING_H,
+                baselineY,
+                labelPaint
+            )
+            canvas.drawText(
+                summary.value,
+                metrics.tableRight - RECEIPT_CELL_PADDING_H,
+                baselineY,
+                valuePaint
+            )
+
+            if (index < summaryRows.lastIndex) {
+                canvas.drawLine(
+                    metrics.tableLeft,
+                    rowBottom,
+                    metrics.tableRight,
+                    rowBottom,
+                    paints.tableBorder
+                )
+            }
+            summaryY = rowBottom
+        }
+
+        // 9. Líneas verticales de columnas (desde la cabecera verde hasta el borde inferior)
+        canvas.drawLine(
+            metrics.col1Right,
+            metrics.columnHeaderTop,
+            metrics.col1Right,
+            metrics.tableBottom,
+            paints.tableBorder
+        )
+        canvas.drawLine(
+            metrics.col2Right,
+            metrics.columnHeaderTop,
+            metrics.col2Right,
+            metrics.tableBottom,
+            paints.tableBorder
+        )
+
+        // 10. Borde exterior completo del cuadro
+        canvas.drawRect(
+            metrics.tableLeft,
+            metrics.tableTop,
+            metrics.tableRight,
+            metrics.tableBottom,
+            paints.tableBorder
+        )
+
+        // 11. Indicador de paginación solo si supera 1 página de media carta
+        if (totalPages > 1) {
+            canvas.drawText(
+                "Página $pageNumber de $totalPages",
+                metrics.tableRight,
+                metrics.tableBottom + 9.5f,
+                paints.pageNumber
+            )
+        }
     }
 
     // =========================================================================
@@ -644,7 +1391,6 @@ class PdfGenerator @Inject constructor(
 
         val textMaxWidth = (contentWidth - MED_NUMBER_INDENT).coerceAtLeast(80f)
 
-        // 1. Medir y distribuir medicamentos
         prescription.items.forEachIndexed { index, itemWithDetails ->
             val number = index + 1
             val titleLines = splitTextIntoLines(itemWithDetails.displayName, paintMedName, textMaxWidth)
@@ -672,7 +1418,6 @@ class PdfGenerator @Inject constructor(
                 )
                 usedHeight += totalBlockHeight
             } else if (totalBlockHeight <= maxContentHeight) {
-                // Cabe completo en una página nueva sin partir el medicamento
                 startNewPage()
                 currentPage.add(
                     ReceiptBlock.Medication(
@@ -684,7 +1429,6 @@ class PdfGenerator @Inject constructor(
                 )
                 usedHeight += totalBlockHeight
             } else {
-                // Caso extremo: instrucciones más largas que una página completa -> dividir por líneas
                 var lineCursor = 0
                 var firstChunk = true
 
@@ -718,7 +1462,6 @@ class PdfGenerator @Inject constructor(
             }
         }
 
-        // 2. Medir y distribuir Notas Generales (si existen)
         val notesText = prescription.prescription.generalNotes.trim()
         if (notesText.isNotEmpty()) {
             val notesPaddingH = 10f
@@ -747,7 +1490,6 @@ class PdfGenerator @Inject constructor(
                     )
                 )
             } else {
-                // Notas muy extensas: dividirlas en varias páginas
                 var lineCursor = 0
                 var firstChunk = true
 
@@ -841,7 +1583,6 @@ class PdfGenerator @Inject constructor(
         val boxHeight = (NOTES_PADDING_V * 2f) + titleHeight + (block.lines.size * NOTES_LINE_HEIGHT)
         val boxRect = RectF(startX, boxTop, endX, boxTop + boxHeight)
 
-        // Solo queda la franja vertical de acento izquierda
         val accentRect = RectF(boxRect.left, boxRect.top, boxRect.left + 3f, boxRect.bottom)
         canvas.drawRoundRect(accentRect, 2f, 2f, paintAccent)
 
@@ -865,6 +1606,28 @@ class PdfGenerator @Inject constructor(
     // =========================================================================
     // UTILIDADES
     // =========================================================================
+
+    private fun loadFontOrFallback(@FontRes fontResId: Int, fallback: Typeface): Typeface {
+        return runCatching { ResourcesCompat.getFont(context, fontResId) }.getOrNull() ?: fallback
+    }
+
+    private fun getCenteredBaselineY(top: Float, bottom: Float, paint: Paint): Float {
+        val fm = paint.fontMetrics
+        return ((top + bottom) / 2f) - ((fm.ascent + fm.descent) / 2f)
+    }
+
+    private fun formatReceiptQuantity(quantity: Double): String {
+        return if (quantity % 1.0 == 0.0) {
+            quantity.toLong().toString()
+        } else {
+            String.format(Locale.US, "%.2f", quantity).trimEnd('0').trimEnd('.')
+        }
+    }
+
+    private fun formatReceiptAmount(amount: Double, includeCurrency: Boolean): String {
+        val formatted = String.format(Locale.US, "%,.2f", amount)
+        return if (includeCurrency) "Q $formatted" else formatted
+    }
 
     /**
      * Divide texto en líneas respetando saltos manuales (\n) y palabras muy largas sin espacios.
@@ -918,6 +1681,14 @@ class PdfGenerator @Inject constructor(
         return result
     }
 
+    private data class HeaderLogoConfig(
+        @param:DrawableRes val logoResId: Int,
+        val maxWidthFraction: Float,
+        val maxWidthCap: Float,
+        val maxHeight: Float,
+        val minGapBetweenColumns: Float = 12f
+    )
+
     private data class ClinicContactItem(
         @param:DrawableRes val iconResId: Int,
         val text: String
@@ -942,6 +1713,62 @@ class PdfGenerator @Inject constructor(
         val bottomY: Float,
         val paintInfoText: Paint,
         val measuredItems: List<MeasuredContactItem>
+    )
+
+    private data class ReceiptPaints(
+        val titleBlack: Paint,
+        val titleRed: Paint,
+        val tableBorder: Paint,
+        val headerBg: Paint,
+        val infoLabelBold: Paint,
+        val infoValue: Paint,
+        val dateBold: Paint,
+        val columnHeader: Paint,
+        val cellText: Paint,
+        val cellTextCenter: Paint,
+        val cellTextRight: Paint,
+        val totalLabelBold: Paint,
+        val totalValueBold: Paint,
+        val pageNumber: Paint
+    )
+
+    private data class ReceiptPageMetrics(
+        val pageWidth: Int,
+        val pageHeight: Int,
+        val marginH: Float,
+        val marginTop: Float,
+        val headerScale: Float,
+        val titleBaselineY: Float,
+        val tableLeft: Float,
+        val tableTop: Float,
+        val tableRight: Float,
+        val tableBottom: Float,
+        val col1Right: Float,
+        val col2Right: Float,
+        val descriptionTextMaxWidth: Float,
+        val nameLabel: String,
+        val nameValueStartX: Float,
+        val wrappedNameLines: List<String>,
+        val dateText: String,
+        val nameRowHeight: Float,
+        val addressRowTop: Float,
+        val columnHeaderTop: Float,
+        val bodyTop: Float,
+        val availableTableBodyHeight: Float
+    )
+
+    private data class MeasuredReceiptRow(
+        val quantityText: String,
+        val descriptionLines: List<String>,
+        val valueText: String,
+        val rowHeight: Float
+    )
+
+    private data class ReceiptSummaryRow(
+        val label: String,
+        val value: String,
+        val isBold: Boolean,
+        val height: Float
     )
 
     private sealed interface ReceiptBlock {
