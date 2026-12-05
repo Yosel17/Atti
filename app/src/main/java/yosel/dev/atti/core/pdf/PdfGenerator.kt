@@ -9,7 +9,9 @@ import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import androidx.annotation.DrawableRes
+import androidx.annotation.FontRes
 import androidx.core.content.ContextCompat
+import androidx.core.content.res.ResourcesCompat
 import androidx.core.graphics.createBitmap
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.Locale
@@ -76,8 +78,41 @@ class PdfGenerator @Inject constructor(
     private val WATERMARK_ALPHA = 50
 
     // Recursos gráficos en res/drawable
-    @DrawableRes private val LOGO_RES_ID = R.drawable.logo_atti
+    @DrawableRes private val PRESCRIPTION_LOGO_RES_ID = R.drawable.logo_atti
+    @DrawableRes private val RECEIPT_LOGO_RES_ID = R.drawable.logo_atti_horizontal
     @DrawableRes private val WATERMARK_RES_ID = R.drawable.logo_atti
+
+    // Tipografía Poppins desde res/font (con respaldo seguro a SANS_SERIF)
+    private val poppinsRegular: Typeface by lazy {
+        loadFontOrFallback(
+            fontResId = R.font.poppins_regular,
+            fallback = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        )
+    }
+
+    private val poppinsBold: Typeface by lazy {
+        loadFontOrFallback(
+            fontResId = R.font.poppins_bold,
+            fallback = Typeface.create(poppinsRegular, Typeface.BOLD)
+        )
+    }
+
+    // Configuración de logo por tipo de documento
+    private val prescriptionHeaderLogoConfig = HeaderLogoConfig(
+        logoResId = PRESCRIPTION_LOGO_RES_ID,
+        maxWidthFraction = 0.34f,
+        maxWidthCap = 130f,
+        maxHeight = 84f,
+        minGapBetweenColumns = 12f
+    )
+
+    private val receiptHeaderLogoConfig = HeaderLogoConfig(
+        logoResId = RECEIPT_LOGO_RES_ID,
+        maxWidthFraction = 0.48f,
+        maxWidthCap = 185f,
+        maxHeight = 84f,
+        minGapBetweenColumns = 10f
+    )
 
     private val clinicContactItems = listOf(
         ClinicContactItem(
@@ -115,14 +150,14 @@ class PdfGenerator @Inject constructor(
         val paintRp = Paint().apply {
             color = COLOR_TEAL
             textSize = 13f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            typeface = poppinsBold
             isAntiAlias = true
         }
 
         val paintDate = Paint().apply {
             color = COLOR_TEXT_SECONDARY
             textSize = 9f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            typeface = poppinsRegular
             textAlign = Paint.Align.RIGHT
             isAntiAlias = true
         }
@@ -130,21 +165,21 @@ class PdfGenerator @Inject constructor(
         val paintMedNumber = Paint().apply {
             color = COLOR_TEAL
             textSize = MED_TITLE_TEXT_SIZE
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            typeface = poppinsBold
             isAntiAlias = true
         }
 
         val paintMedName = Paint().apply {
             color = COLOR_TEXT_DARK
             textSize = MED_TITLE_TEXT_SIZE
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            typeface = poppinsBold
             isAntiAlias = true
         }
 
         val paintMedInstructions = Paint().apply {
             color = COLOR_TEXT_SECONDARY
             textSize = MED_INSTRUCTION_TEXT_SIZE
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            typeface = poppinsRegular
             isAntiAlias = true
         }
 
@@ -157,14 +192,14 @@ class PdfGenerator @Inject constructor(
         val paintNotesTitle = Paint().apply {
             color = COLOR_TEAL
             textSize = 12f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            typeface = poppinsBold
             isAntiAlias = true
         }
 
         val paintNotesBody = Paint().apply {
             color = COLOR_TEXT_DARK
             textSize = 11.5f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            typeface = poppinsRegular
             isAntiAlias = true
         }
 
@@ -177,7 +212,7 @@ class PdfGenerator @Inject constructor(
         val paintPageNumber = Paint().apply {
             color = COLOR_TEXT_SECONDARY
             textSize = 7.8f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            typeface = poppinsRegular
             textAlign = Paint.Align.LEFT
             isAntiAlias = true
         }
@@ -187,7 +222,8 @@ class PdfGenerator @Inject constructor(
                 val headerLayout = measureClinicHeaderLayout(
                     pageWidth = HALF_LETTER_WIDTH,
                     marginHorizontal = MARGIN_H,
-                    startY = MARGIN_TOP
+                    startY = MARGIN_TOP,
+                    logoConfig = prescriptionHeaderLogoConfig
                 )
 
                 val bannerHeight = 22f
@@ -232,7 +268,8 @@ class PdfGenerator @Inject constructor(
                         canvas = canvas,
                         pageWidth = HALF_LETTER_WIDTH,
                         marginHorizontal = MARGIN_H,
-                        startY = MARGIN_TOP
+                        startY = MARGIN_TOP,
+                        logoConfig = prescriptionHeaderLogoConfig
                     )
 
                     drawTitleBanner(
@@ -404,13 +441,14 @@ class PdfGenerator @Inject constructor(
                     document.finishPage(page)
                 } else {
                     // 2. Excede 1/4 de carta -> cambiar a 1/2 de hoja carta en vertical (396 x 612)
+                    val halfHeaderScale = 0.88f
                     val halfSingleMetrics = computeReceiptPageMetrics(
                         pageWidth = HALF_LETTER_WIDTH,
                         pageHeight = HALF_LETTER_HEIGHT,
                         marginH = MARGIN_H,
                         marginTop = MARGIN_TOP,
                         marginBottom = MARGIN_BOTTOM,
-                        headerScale = 1f,
+                        headerScale = halfHeaderScale,
                         receipt = receipt,
                         paints = paints
                     )
@@ -432,7 +470,7 @@ class PdfGenerator @Inject constructor(
                             marginH = MARGIN_H,
                             marginTop = MARGIN_TOP,
                             marginBottom = MARGIN_BOTTOM + 12f,
-                            headerScale = 1f,
+                            headerScale = halfHeaderScale,
                             receipt = receipt,
                             paints = paints
                         )
@@ -498,12 +536,19 @@ class PdfGenerator @Inject constructor(
         pageWidth: Int,
         marginHorizontal: Float,
         startY: Float,
-        scale: Float = 1f
+        scale: Float = 1f,
+        logoConfig: HeaderLogoConfig = prescriptionHeaderLogoConfig
     ): Float {
-        val layout = measureClinicHeaderLayout(pageWidth, marginHorizontal, startY, scale)
+        val layout = measureClinicHeaderLayout(
+            pageWidth = pageWidth,
+            marginHorizontal = marginHorizontal,
+            startY = startY,
+            scale = scale,
+            logoConfig = logoConfig
+        )
 
-        // 1. Logo PNG pegado al extremo izquierdo
-        ContextCompat.getDrawable(context, LOGO_RES_ID)?.mutate()?.let { logo ->
+        // 1. Logo pegado al extremo izquierdo
+        ContextCompat.getDrawable(context, logoConfig.logoResId)?.mutate()?.let { logo ->
             val logoLeft = marginHorizontal.toInt()
             val logoTop = (startY + (layout.headerHeight - layout.logoHeight) / 2f).toInt()
             logo.setBounds(
@@ -554,14 +599,16 @@ class PdfGenerator @Inject constructor(
         pageWidth: Int,
         marginHorizontal: Float,
         startY: Float,
-        scale: Float = 1f
+        scale: Float = 1f,
+        logoConfig: HeaderLogoConfig = prescriptionHeaderLogoConfig
     ): ClinicHeaderLayout {
         val contentWidth = pageWidth - (2 * marginHorizontal)
-        val maxLogoWidth = (contentWidth * 0.34f).coerceAtMost(130f)
-        val maxLogoHeight = 84f * scale
-        val minGapBetweenColumns = 12f * scale
+        val maxLogoWidth = (contentWidth * logoConfig.maxWidthFraction)
+            .coerceAtMost(logoConfig.maxWidthCap)
+        val maxLogoHeight = logoConfig.maxHeight * scale
+        val minGapBetweenColumns = logoConfig.minGapBetweenColumns * scale
 
-        val logoDrawable = ContextCompat.getDrawable(context, LOGO_RES_ID)
+        val logoDrawable = ContextCompat.getDrawable(context, logoConfig.logoResId)
         val intrinsicW = logoDrawable?.intrinsicWidth?.takeIf { it > 0 }?.toFloat() ?: maxLogoWidth
         val intrinsicH = logoDrawable?.intrinsicHeight?.takeIf { it > 0 }?.toFloat() ?: maxLogoHeight
         val logoScale = minOf(maxLogoWidth / intrinsicW, maxLogoHeight / intrinsicH)
@@ -576,7 +623,7 @@ class PdfGenerator @Inject constructor(
         val paintInfoText = Paint().apply {
             color = COLOR_TEXT_DARK
             textSize = 9.0f * scale
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            typeface = poppinsRegular
             isAntiAlias = true
         }
 
@@ -672,7 +719,7 @@ class PdfGenerator @Inject constructor(
         val paintTitle = Paint().apply {
             color = Color.WHITE
             textSize = 11f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            typeface = poppinsRegular
             textAlign = Paint.Align.CENTER
             isAntiAlias = true
         }
@@ -739,7 +786,7 @@ class PdfGenerator @Inject constructor(
         val paintLabelLeft = Paint().apply {
             color = Color.BLACK
             textSize = 9.2f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            typeface = poppinsRegular
             textAlign = Paint.Align.RIGHT
             isAntiAlias = true
         }
@@ -747,7 +794,7 @@ class PdfGenerator @Inject constructor(
         val paintSigner = Paint().apply {
             color = Color.BLACK
             textSize = 8.8f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            typeface = poppinsRegular
             textAlign = Paint.Align.CENTER
             isAntiAlias = true
         }
@@ -767,20 +814,17 @@ class PdfGenerator @Inject constructor(
     // =========================================================================
 
     private fun createReceiptPaints(): ReceiptPaints {
-        val sansNormal = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-        val sansBold = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-
         return ReceiptPaints(
             titleBlack = Paint().apply {
                 color = Color.BLACK
                 textSize = 11.5f
-                typeface = sansBold
+                typeface = poppinsBold
                 isAntiAlias = true
             },
             titleRed = Paint().apply {
                 color = COLOR_RECEIPT_NUMBER_RED
                 textSize = 11.5f
-                typeface = sansBold
+                typeface = poppinsBold
                 isAntiAlias = true
             },
             tableBorder = Paint().apply {
@@ -797,67 +841,67 @@ class PdfGenerator @Inject constructor(
             infoLabelBold = Paint().apply {
                 color = Color.BLACK
                 textSize = 9.0f
-                typeface = sansBold
+                typeface = poppinsBold
                 isAntiAlias = true
             },
             infoValue = Paint().apply {
                 color = Color.BLACK
                 textSize = 9.0f
-                typeface = sansNormal
+                typeface = poppinsRegular
                 isAntiAlias = true
             },
             dateBold = Paint().apply {
                 color = Color.BLACK
                 textSize = 9.0f
-                typeface = sansBold
+                typeface = poppinsBold
                 textAlign = Paint.Align.RIGHT
                 isAntiAlias = true
             },
             columnHeader = Paint().apply {
                 color = Color.BLACK
                 textSize = 8.8f
-                typeface = sansNormal
+                typeface = poppinsRegular
                 textAlign = Paint.Align.CENTER
                 isAntiAlias = true
             },
             cellText = Paint().apply {
                 color = Color.BLACK
                 textSize = 8.4f
-                typeface = sansNormal
+                typeface = poppinsRegular
                 isAntiAlias = true
             },
             cellTextCenter = Paint().apply {
                 color = Color.BLACK
                 textSize = 8.4f
-                typeface = sansNormal
+                typeface = poppinsRegular
                 textAlign = Paint.Align.CENTER
                 isAntiAlias = true
             },
             cellTextRight = Paint().apply {
                 color = Color.BLACK
                 textSize = 8.4f
-                typeface = sansNormal
+                typeface = poppinsRegular
                 textAlign = Paint.Align.RIGHT
                 isAntiAlias = true
             },
             totalLabelBold = Paint().apply {
                 color = Color.BLACK
                 textSize = 9.0f
-                typeface = sansBold
+                typeface = poppinsBold
                 textAlign = Paint.Align.RIGHT
                 isAntiAlias = true
             },
             totalValueBold = Paint().apply {
                 color = Color.BLACK
                 textSize = 9.0f
-                typeface = sansBold
+                typeface = poppinsBold
                 textAlign = Paint.Align.RIGHT
                 isAntiAlias = true
             },
             pageNumber = Paint().apply {
                 color = COLOR_TEXT_SECONDARY
                 textSize = 7.5f
-                typeface = sansNormal
+                typeface = poppinsRegular
                 textAlign = Paint.Align.RIGHT
                 isAntiAlias = true
             }
@@ -878,7 +922,8 @@ class PdfGenerator @Inject constructor(
             pageWidth = pageWidth,
             marginHorizontal = marginH,
             startY = marginTop,
-            scale = headerScale
+            scale = headerScale,
+            logoConfig = receiptHeaderLogoConfig
         )
 
         val titleBaselineY = headerLayout.bottomY + 14f
@@ -888,7 +933,7 @@ class PdfGenerator @Inject constructor(
         val tableRight = pageWidth - marginH
         val tableWidth = tableRight - tableLeft
 
-        // Proporciones exactas de la imagen: CANT. (~13%), DESCRIPCIÓN (~67%), VALOR (~20%)
+        // Proporciones de la tabla: CANT. (~13%), DESCRIPCIÓN (~67%), VALOR (~20%)
         val col1Right = tableLeft + (tableWidth * 0.13f)
         val col2Right = tableRight - (tableWidth * 0.20f)
         val descriptionTextMaxWidth =
@@ -1069,13 +1114,14 @@ class PdfGenerator @Inject constructor(
         pageNumber: Int,
         totalPages: Int
     ) {
-        // 1. Encabezado reutilizable (Logo izquierda, Contacto derecha)
+        // 1. Encabezado con logo horizontal a la izquierda y contacto a la derecha
         drawClinicHeader(
             canvas = canvas,
             pageWidth = metrics.pageWidth,
             marginHorizontal = metrics.marginH,
             startY = metrics.marginTop,
-            scale = metrics.headerScale
+            scale = metrics.headerScale,
+            logoConfig = receiptHeaderLogoConfig
         )
 
         // 2. Título centrado: "RECIBO " (negro) + "NO. 00000593" (rojo)
@@ -1587,6 +1633,10 @@ class PdfGenerator @Inject constructor(
     // UTILIDADES
     // =========================================================================
 
+    private fun loadFontOrFallback(@FontRes fontResId: Int, fallback: Typeface): Typeface {
+        return runCatching { ResourcesCompat.getFont(context, fontResId) }.getOrNull() ?: fallback
+    }
+
     private fun getCenteredBaselineY(top: Float, bottom: Float, paint: Paint): Float {
         val fm = paint.fontMetrics
         return ((top + bottom) / 2f) - ((fm.ascent + fm.descent) / 2f)
@@ -1656,6 +1706,14 @@ class PdfGenerator @Inject constructor(
 
         return result
     }
+
+    private data class HeaderLogoConfig(
+        @param:DrawableRes val logoResId: Int,
+        val maxWidthFraction: Float,
+        val maxWidthCap: Float,
+        val maxHeight: Float,
+        val minGapBetweenColumns: Float = 12f
+    )
 
     private data class ClinicContactItem(
         @param:DrawableRes val iconResId: Int,
